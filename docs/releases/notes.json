@@ -187,6 +187,16 @@
   ],
   "releases": [
     {
+      "id": "hardware-allocation-20261129",
+      "date": "2026-11-29",
+      "version": "硬件资源分配",
+      "title": "按业务切换双 GPU 服务器的计算资源和网络",
+      "summary": "在工作台规划训练和推理资源，由管理员在 KVM 宿主预检并应用配置。",
+      "changes": [
+        {"type": "新增", "items": ["调整每项业务的 GPU 数量、vCPU、内存和网络，保存或导出方案。", "宿主管理控制台支持停机预检、配置备份及应用。"]}
+      ]
+    },
+    {
       "id": "project-data-reliability-20261118",
       "date": "2026-11-21",
       "version": "项目管理可靠性修复",

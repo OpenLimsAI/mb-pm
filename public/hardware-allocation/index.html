@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>硬件资源分配 · 迈博太科</title>
+  <link rel="stylesheet" href="./panel.css">
+  <script src="./planner.js" defer></script>
+  <script src="./panel.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="frame mast-inner">
+      <div class="brand"><span class="brand-symbol" aria-hidden="true"><i></i><i></i><i></i></span>迈博太科<span class="brand-separator"></span><span class="brand-area">算力管理</span></div>
+      <span class="mode"><span class="mode-light"></span><span id="mode-label">离线规划 · 未连接实机</span></span>
+    </div>
+  </header>
+
+  <main class="frame">
+    <div class="page-heading">
+      <h1>硬件资源分配</h1>
+      <div class="machine-id"><span class="server-symbol" aria-hidden="true"></span>FusionServer <strong>G6550 V8</strong></div>
+    </div>
+    <p class="subtitle">配置内网推理与研发训练使用的 GPU、CPU、内存和网络。</p>
+    <noscript><p class="notice error">此面板需要开启 JavaScript 才能计算和保存分配方案。</p></noscript>
+    <p id="boot-error" class="notice error" role="alert" hidden></p>
+
+    <section class="summary surface" aria-labelledby="summary-title">
+      <div class="section-head">
+        <h2 id="summary-title">分配预览</h2>
+        <div class="legend">
+          <span><i class="dot inf"></i>推理</span><span><i class="dot train"></i>训练</span><span><i class="dot free"></i>未分配</span>
+        </div>
+      </div>
+      <div class="summary-body">
+        <div class="gpu-inventory">
+          <h3>实体 GPU</h3>
+          <p class="hardware-model">2 × RTX PRO 6000D</p>
+          <div class="chips" id="gpu-map" aria-label="各 GPU 分配"></div>
+        </div>
+        <div class="resource-inventory">
+          <div class="meter-group" data-resource="vcpus">
+            <div class="meter-caption"><h3>CPU</h3><span class="total">2 × AMD EPYC 9455 · 96 核</span></div>
+            <div class="meter" aria-hidden="true"><i class="inf"></i><i class="train"></i></div>
+            <div class="meter-values"></div>
+          </div>
+          <div class="meter-group" data-resource="memoryGiB">
+            <div class="meter-caption"><h3>内存</h3><span class="total">DDR5 ECC · 512 GiB</span></div>
+            <div class="meter" aria-hidden="true"><i class="inf"></i><i class="train"></i></div>
+            <div class="meter-values"></div>
+          </div>
+        </div>
+      </div>
+      <div class="host-reserve"><span><strong>宿主余量</strong><b id="host-cpu">—</b> 核 <span class="mid">/</span> <b id="host-mem">—</b> GiB</span><span class="reserve-rule">最低保留 8 核、32 GiB</span></div>
+    </section>
+
+    <section class="editor" aria-labelledby="editor-title">
+      <div class="section-head edit-head">
+        <h2 id="editor-title">分配设置</h2>
+        <div class="presets" role="group" aria-label="快速分配预设">
+          <span>预设</span>
+          <button type="button" data-preset="balanced">均衡分配</button>
+          <button type="button" data-preset="inference">推理独占</button>
+          <button type="button" data-preset="training">训练独占</button>
+        </div>
+      </div>
+      <div class="workloads" id="workloads"></div>
+    </section>
+
+    <section class="actions surface" aria-labelledby="draft-title">
+      <div class="action-copy"><h2 id="draft-title">配置草稿</h2><span id="draft-state">本机浏览器保存</span></div>
+      <div id="plan-status" class="plan-status" role="status" aria-live="polite" aria-atomic="true"></div>
+      <div class="button-row">
+        <input type="file" id="import-file" accept=".json,application/json" hidden>
+        <button type="button" id="import" class="btn">导入 JSON</button>
+        <button type="button" id="restore" class="btn">恢复已保存草稿</button>
+        <button type="button" id="save" class="btn">保存草稿</button>
+        <button type="button" id="export" class="btn primary"><span class="export-icon" aria-hidden="true">↓</span>导出配置 JSON</button>
+      </div>
+      <p class="local-note" id="execution-note">导出文件供宿主机管理员预检并应用。</p>
+      <p id="feedback" class="feedback" role="status" aria-live="polite"></p>
+    </section>
+    <section id="host-control" hidden></section>
+  </main>
+</body>
+</html>

@@ -15,6 +15,7 @@ afterEach(() => {
 describe('workspace application entries', () => {
   it('opens local application previews without a production login jump', () => {
     render(<MemoryRouter><Workspace user={null} applications={[]} preview onRefresh={vi.fn()} onLogout={vi.fn()} /></MemoryRouter>)
+    expect(screen.getByRole('link', { name: '进入硬件资源分配' })).toHaveAttribute('href', '/hardware-allocation/index.html')
     expect(screen.queryByRole('link', { name: '进入行业信息' })).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: '进入AI 助手' })).toHaveAttribute('href', '/assistant?preview=1')
     expect(screen.getByRole('link', { name: '进入研究报告' })).toHaveAttribute('href', '/solutions?preview=1')
@@ -62,7 +63,7 @@ describe('workspace application entries', () => {
     expect(within(business).getByRole('article', { name: '人力资源' })).toHaveTextContent('待开发')
     expect(within(business).queryByRole('link', { name: /人力资源/ })).not.toBeInTheDocument()
     const settings = screen.getByRole('region', { name: '功能设置版块' })
-    expect(within(settings).getAllByRole('heading', { level: 3 }).map(element => element.textContent)).toEqual(['我的设置', 'AI 设置', '主数据管理'])
+    expect(within(settings).getAllByRole('heading', { level: 3 }).map(element => element.textContent)).toEqual(['我的设置', 'AI 设置', '硬件资源分配', '主数据管理'])
     expect(within(settings).queryByRole('heading', { name: '账号管理' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '版本更新' })).not.toBeInTheDocument()
   })
