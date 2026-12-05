@@ -9,7 +9,7 @@ exceptions = {
     ("ecdsa", "0.19.2", "CVE-2024-23342"),  # No ECDSA signing/key generation; RSA only.
     ("python-jose", "3.5.0", "CVE-2026-85394"),  # JWT decoder enforces algorithms=['RS256'].
 }
-expires = dt.date(2026, 12, 2)
+expires = dt.date(2027, 1, 4)  # Re-reviewed 2026-12-05: RSA/RS256 only; upstream unfixed.
 report = json.loads(Path(sys.argv[1]).read_text())
 if not isinstance(report.get("dependencies"), list) or not report["dependencies"]:
     raise SystemExit("Audit produced no dependency results")
