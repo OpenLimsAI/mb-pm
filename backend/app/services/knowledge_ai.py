@@ -15,7 +15,7 @@ from app.core.config import settings
 from app.schemas.knowledge_ai import Completion, Message
 from app.services import ai, solution_ai
 from app.services import assistant_diagnostics as diagnostics
-from app.services.assistant_generation_policy import official_deepseek
+from app.services.assistant_generation_policy import official_deepseek, official_minimax, visible
 
 TIMEOUT_SECONDS = 120
 FINISH_REASONS = {"stop", "length", "tool_calls", "content_filter"}
@@ -171,7 +171,7 @@ def response_tool_call(raw):
     return call
 
 
-def response_data(result, cfg, payload, *, structured_deepseek=False):
+def response_data(result, cfg, payload, *, strip_reasoning=False):
     choices = result.get("choices")
     if not isinstance(choices, list) or len(choices) != 1 or not isinstance(choices[0], dict):
         raise ValueError("invalid completion")
@@ -185,11 +185,20 @@ def response_data(result, cfg, payload, *, structured_deepseek=False):
         **{key: raw[key] for key in ("content", "tool_calls", "reasoning_content") if key in raw},
     }
     reason = choice.get("finish_reason")
-    if structured_deepseek:
-        # No tool continuation needs reasoning in a bounded structured turn.
+    if strip_reasoning:
+        # No tool continuation needs reasoning in a bounded non-tool turn.
         data.pop("reasoning_content", None)
         if reason in ("stop", "length", "content_filter") and raw.get("content", "") is None:
             data["content"] = ""
+    if (
+        not data.get("tool_calls")
+        and isinstance(data.get("content"), str)
+        and "<think>" in data["content"].lower()
+    ):
+        key = cfg.get("api_key")
+        if key and key in data["content"]:
+            raise ValueError("credential in provider response")
+        data["content"] = visible(data["content"])
     if isinstance(data.get("tool_calls"), list):
         data["tool_calls"] = [response_tool_call(call) for call in data["tool_calls"]]
     message = Message.model_validate(data)
@@ -251,8 +260,19 @@ def complete(db, claims, payload: Completion):
     budget = payload.max_tokens or payload.max_completion_tokens or 8192
     if "max_tokens" not in body and "max_completion_tokens" not in body:
         body["max_tokens"] = budget
-    if provider == "minimax":
+    non_tool_turn = not payload.tools and not any(
+        message.tool_calls or message.role == "tool" for message in payload.messages
+    )
+    minimax = provider == "minimax" or cfg.get("provider") == "minimax" or official_minimax(cfg)
+    non_tool_minimax = non_tool_turn and (provider == "minimax" or official_minimax(cfg))
+    if minimax:
         body.setdefault("temperature", 1.0)
+        if "temperature" in body and body["temperature"] <= 0:
+            body["temperature"] = 0.01
+        if "max_tokens" in body and body["max_tokens"] < 8192:
+            body["max_tokens"] = 8192
+        if non_tool_minimax:
+            body["reasoning_split"] = True
     ai.kimi_parameters(provider, cfg, body)
     if provider == "kimi" or cfg.get("provider") == "kimi":
         limit_key = "max_completion_tokens" if cfg["model"].startswith("kimi-k3") else "max_tokens"
@@ -261,8 +281,7 @@ def complete(db, claims, payload: Completion):
         supports_json_object(cfg)
         and payload.response_format is not None
         and payload.response_format.type in {"json_object", "json_schema"}
-        and not payload.tools
-        and not any(message.tool_calls or message.role == "tool" for message in payload.messages)
+        and non_tool_turn
     )
     if structured_deepseek:
         # DeepSeek Chat Completions supports JSON objects rather than strict schemas.
@@ -285,7 +304,7 @@ def complete(db, claims, payload: Completion):
             ollama_result(result) if provider == "ollama" else result,
             cfg,
             payload,
-            structured_deepseek=structured_deepseek,
+            strip_reasoning=structured_deepseek or non_tool_minimax,
         )
     except ai.AIError as exc:
         raise diagnostics.model_http_error(exc) from None

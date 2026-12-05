@@ -36,6 +36,33 @@ def official_deepseek(cfg):
     return _official(cfg, {"api.deepseek.com"}, {"deepseek-v4-pro", "deepseek-flash"})
 
 
+def official_minimax(cfg):
+    if not isinstance(cfg, dict):
+        return False
+    value = cfg.get("base_url", "")
+    if (
+        not isinstance(value, str)
+        or any(ord(c) < 33 for c in value)
+        or any(c in value for c in ("?", "#", "\\"))
+    ):
+        return False
+    try:
+        parts = urlsplit(value)
+        return (
+            parts.scheme == "https"
+            and parts.hostname in {"api.minimaxi.com", "api.minimax.io"}
+            and parts.port in (None, 443)
+            and parts.username is None
+            and parts.password is None
+            and parts.path in ("", "/", "/v1", "/v1/")
+            and not parts.query
+            and not parts.fragment
+            and bool(cfg.get("model"))
+        )
+    except (ValueError, TypeError):
+        return False
+
+
 def official_kimi(cfg):
     return _official(
         cfg,
