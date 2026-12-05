@@ -43,13 +43,14 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /code
 
-# Debian security updates (APT, zlib and zstd); retain the pinned Python runtime.
+# Debian security updates (APT, zlib, zstd and OpenSSL); retain the pinned Python runtime.
 RUN apt-get update \
-    && apt-get install --only-upgrade --no-install-recommends -y apt libapt-pkg7.0 zlib1g libzstd1 \
+    && apt-get install --only-upgrade --no-install-recommends -y apt libapt-pkg7.0 zlib1g libzstd1 openssl libssl3t64 openssl-provider-legacy \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' apt)" ge 3.0.4 \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libapt-pkg7.0)" ge 3.0.4 \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' zlib1g)" ge 1:1.3.dfsg+really1.3.1-1+deb13u1 \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libzstd1)" ge 1.5.7+dfsg-1+deb13u1 \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libssl3t64)" ge 3.5.10-1~deb13u1 \
     && rm -rf /var/lib/apt/lists/*
 
 # psycopg[binary] 自带 libpq，无需系统级编译依赖，镜像保持精简
