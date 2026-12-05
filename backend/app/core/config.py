@@ -122,9 +122,9 @@ class Settings(BaseSettings):
         "get_user", "casdoor_v4_userinfo", "casdoor_v4_self_policy"
     ] = "get_user"
     OIDC_DEVICE_LOGOUT_ENABLED: bool = False
-    IAM_SESSION_SECONDS: int = Field(default=3600, ge=60, le=604800)
+    IAM_SESSION_SECONDS: int = Field(default=86400, ge=60, le=604800)
     # Renewable sessions remain idle-limited; the browser never receives OAuth tokens.
-    IAM_SESSION_ABSOLUTE_SECONDS: int = Field(default=28800, ge=300, le=604800)
+    IAM_SESSION_ABSOLUTE_SECONDS: int = Field(default=604800, ge=300, le=604800)
     IAM_REFRESH_LEEWAY_SECONDS: int = Field(default=120, ge=0, le=300)
     IAM_COOKIE_SECURE: bool = False  # HTTPS 部署必须设为 true
 

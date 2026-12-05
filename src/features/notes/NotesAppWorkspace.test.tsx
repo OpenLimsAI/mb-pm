@@ -157,6 +157,8 @@ it('hides a linked reader after an identity-bound refresh is denied', async () =
   vi.spyOn(client, 'list').mockRejectedValue(Object.assign(new Error('登录账号已变化'), { status: 403 }))
   fireEvent.click(screen.getByRole('button', { name: '刷新笔记' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('登录账号已变化')
+  expect(screen.queryByRole('button', { name: '重试读取' })).not.toBeInTheDocument()
+  expect(screen.getByRole('link', { name: '重新登录' })).toHaveAttribute('href', '/login')
   expect(screen.queryByRole('heading', { name: a.title })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: '编辑笔记' })).not.toBeInTheDocument()
 })

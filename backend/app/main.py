@@ -29,6 +29,7 @@ from app.api.v1 import (
     information,
     knowledge_ai,
     knowledge_base,
+    knowledge_notes,
     knowledge_source_acquisition_v3,
     knowledge_source_folder_imports,
     knowledge_source_library_v3,
@@ -384,6 +385,7 @@ app.include_router(knowledge_source_acquisition_v3.router, prefix=API_PREFIX)
 app.include_router(notes.router, prefix=API_PREFIX)
 app.include_router(assistant.router, prefix=API_PREFIX)
 app.include_router(knowledge_ai.router, prefix=API_PREFIX)
+app.include_router(knowledge_notes.router, prefix=API_PREFIX)
 app.include_router(accounts.router, prefix=API_PREFIX)
 app.include_router(account.router, prefix=API_PREFIX)
 app.include_router(users.router, prefix=API_PREFIX)

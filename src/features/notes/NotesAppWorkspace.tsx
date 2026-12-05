@@ -96,7 +96,7 @@ export default function NotesAppWorkspace({ client, userName, acceptParentRefres
       </header>
       <div className="pn-note-list-scroll">
         {notice && <div className="pn-notice" role="status">{notice}{undo && <button type="button" className="pn-button" disabled={busy} onClick={() => transition(() => { void move(undo, true) })}>撤销移除</button>}</div>}
-        {error && <div className="pn-error" role="alert">{error}<button type="button" className="pn-button" onClick={refresh}>重试读取</button></div>}
+        {error && <div className="pn-error" role="alert">{error}{collection.accessLost ? <a className="pn-button" href="/login">重新登录</a> : <button type="button" className="pn-button" onClick={refresh}>重试读取</button>}</div>}
         {linkedError && <p className="pn-error" role="alert">{linkedError}</p>}
         {!items.length && !loading && !error && <div className="pn-list-empty"><NotebookPen size={26} aria-hidden="true" /><h3>{search || source ? '没有匹配的笔记' : trashed ? '回收站为空' : '还没有笔记'}</h3><p>{search || source ? '试试调整关键词和来源筛选。' : trashed ? '移除的笔记会暂存在这里。' : '新建个人记录，或从阅读内容中保存摘录。'}</p></div>}
         <ul className="pn-note-rows">{items.map(note => { const Icon = sourceIcons[note.sourceApp]; return <li key={note.id} className={note.deletedAt ? 'pn-trashed-row' : undefined}><button type="button" className="pn-note-row" aria-label={`查看笔记：${note.title}`} aria-current={selected?.id === note.id && !editing ? 'true' : undefined} onClick={() => open(note)}>

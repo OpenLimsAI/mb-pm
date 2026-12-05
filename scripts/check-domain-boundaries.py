@@ -129,6 +129,7 @@ BACKEND_EXACT_DOMAIN: dict[tuple[str, str], str] = {
     ("api", "knowledge_base"): "knowledge_sources",
     ("api", "information"): "knowledge_sources",
     ("api", "notes"): "notes",
+    ("api", "knowledge_notes"): "notes",
     ("api", "feedback"): "feedback",
     ("api", "mdm_integration"): "mdm_bridge",
     ("api", "data_backup"): "data_backup",
