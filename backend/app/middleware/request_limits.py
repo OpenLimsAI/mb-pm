@@ -37,7 +37,11 @@ class RequestLimitsMiddleware:
             and path.rsplit("/", 1)[-1] in {"preview", "apply"}
         ):
             limit = 11 * 1024 * 1024
-        elif path.startswith("/api/v1/integration/knowledge/ai/"):
+        elif (
+            path.startswith("/api/v1/integration/knowledge/ai/")
+            or path == "/api/v1/integration/knowledge/notes"
+            or path.startswith("/api/v1/integration/knowledge/notes/")
+        ):
             limit = 1024 * 1024
         elif _is_folder_connector_upload(path):
             configured = max(1, int(settings.KNOWLEDGE_FOLDER_IMPORT_MAX_FILE_MB))
