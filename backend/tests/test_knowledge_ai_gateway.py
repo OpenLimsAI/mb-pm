@@ -755,3 +755,108 @@ def test_shared_default_ollama_tool_protocol_conversion(gateway):
         == 200
     )
     assert f.state.model_calls[-1][3]["messages"][-1]["tool_name"] == "read_page"
+
+
+def test_minimax_non_tool_splits_reasoning_boosts_budget_and_strips_inline_think(gateway):
+    f = gateway
+    f.save(
+        provider="minimax",
+        model="MiniMax-M3",
+        base_url="https://api.minimaxi.com/v1",
+        revision=1,
+    )
+    f.state.result = {
+        "choices": [
+            {
+                "message": {
+                    "role": "assistant",
+                    "content": '{"answer":"核心贡献是动态补料控制。[E1]","insufficient":false}',
+                    "reasoning_content": "private minimax chain of thought",
+                    "reasoning_details": [{"type": "reasoning.text", "text": "private"}],
+                },
+                "finish_reason": "stop",
+            }
+        ],
+        "usage": {
+            "prompt_tokens": 120,
+            "completion_tokens": 85,
+            "completion_tokens_details": {"reasoning_tokens": 50},
+        },
+    }
+    response = ask(f, max_tokens=4096, temperature=0)
+    assert response.status_code == 200
+    _, _, path, body, _ = f.state.model_calls[-1]
+    assert path == "/chat/completions"
+    assert body["reasoning_split"] is True
+    assert body["max_tokens"] == 8192
+    assert body["temperature"] == 0.01
+    choice = response.json()["choices"][0]
+    assert choice == {
+        "index": 0,
+        "message": {
+            "role": "assistant",
+            "content": '{"answer":"核心贡献是动态补料控制。[E1]","insufficient":false}',
+        },
+        "finish_reason": "stop",
+    }
+    assert "private" not in response.text
+
+    # Inline <think>...</think> from legacy or compatible endpoints is stripped safely.
+    f.state.result = {
+        "choices": [
+            {
+                "message": {
+                    "role": "assistant",
+                    "content": '<think>internal draft</think>\n\n{"answer":"已剥离思考块 [E1]","insufficient":false}',
+                },
+                "finish_reason": "stop",
+            }
+        ]
+    }
+    stripped = ask(f, max_tokens=1024)
+    assert stripped.status_code == 200
+    assert (
+        stripped.json()["choices"][0]["message"]["content"]
+        == '{"answer":"已剥离思考块 [E1]","insufficient":false}'
+    )
+
+    # Secret echoed inside <think> is still caught before stripping.
+    f.state.result = {
+        "choices": [
+            {
+                "message": {
+                    "role": "assistant",
+                    "content": f"<think>{SECRET}</think>{{}}",
+                },
+                "finish_reason": "stop",
+            }
+        ]
+    }
+    leaked = ask(f)
+    assert leaked.status_code == 503 and SECRET not in leaked.text
+
+    # Tool turns keep reasoning_content for multi-turn continuation without reasoning_split.
+    tool = {"type": "function", "function": {"name": "read_page", "parameters": {"type": "object"}}}
+    f.state.result = {
+        "choices": [
+            {
+                "message": {
+                    "role": "assistant",
+                    "content": None,
+                    "reasoning_content": "tool continuation thought",
+                    "tool_calls": [
+                        {
+                            "id": "call_1",
+                            "type": "function",
+                            "function": {"name": "read_page", "arguments": "{}"},
+                        }
+                    ],
+                },
+                "finish_reason": "tool_calls",
+            }
+        ]
+    }
+    tool_turn = ask(f, tools=[tool])
+    assert tool_turn.status_code == 200
+    assert "reasoning_split" not in f.state.model_calls[-1][3]
+    assert tool_turn.json()["choices"][0]["message"]["reasoning_content"] == "tool continuation thought"
