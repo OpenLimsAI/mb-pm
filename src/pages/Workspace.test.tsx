@@ -129,6 +129,62 @@ describe('workspace compact icon mode switcher', () => {
     expect(screen.getByRole('link', { name: '进入项目管理' })).toHaveAttribute('href', '/launch/pm')
   })
 
+  it('renders clear category hierarchy headers, availability counts, visible compact summaries, and adaptive settings grid', () => {
+    const { container, rerender } = render(
+      <MemoryRouter>
+        <Workspace
+          user={{ id: 'u1', username: 'researcher', displayName: '研究员' }}
+          applications={[
+            { id: 'assistant', enabled: true },
+            { id: 'solutions', enabled: true },
+            { id: 'kb', enabled: false, reason: '待开通知识库' },
+            { id: 'knowledge-sources', enabled: true },
+            { id: 'pm', enabled: true },
+            { id: 'feedback', enabled: true },
+            { id: 'data-backup', enabled: false, reason: '仅系统管理员可用' },
+            { id: 'mdm', enabled: true },
+          ]}
+          onRefresh={vi.fn()}
+          onLogout={vi.fn()}
+        />
+      </MemoryRouter>
+    )
+
+    expect([...container.querySelectorAll('.workspace-section-index')].map(el => el.textContent)).toEqual(['01', '02', '03', '04', '05'])
+    expect([...container.querySelectorAll('.workspace-section-tag')].map(el => el.textContent)).toEqual([
+      '核心智能',
+      '文献与研究',
+      '研发协同',
+      '备份治理',
+      '系统配置',
+    ])
+    expect([...container.querySelectorAll('.workspace-section-count')].map(el => el.textContent)).toEqual([
+      '1 项可用',
+      '3/4 可用',
+      '2/3 可用',
+      '0/1 可用',
+      '4 项可用',
+    ])
+    expect(screen.getByText('查阅文献与实践依据，撰写可追溯的研究论证报告')).toBeInTheDocument()
+    expect(screen.getByText('统筹研发计划、里程碑进度、团队协作与财务风险')).toBeInTheDocument()
+    expect(container.querySelector('.workspace-settings-grid--count-4')).toBeInTheDocument()
+
+    rerender(
+      <MemoryRouter>
+        <Workspace
+          user={{ id: 'u1', username: 'admin', displayName: '管理员' }}
+          applications={[
+            { id: 'accounts', enabled: true },
+            { id: 'mdm', enabled: true },
+          ]}
+          onRefresh={vi.fn()}
+          onLogout={vi.fn()}
+        />
+      </MemoryRouter>
+    )
+    expect(container.querySelector('.workspace-settings-grid--count-5')).toBeInTheDocument()
+  })
+
   it('switches between compact icon mode and detailed cards mode and persists preference in localStorage', () => {
     const { unmount } = render(
       <MemoryRouter>
