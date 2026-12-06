@@ -186,4 +186,3 @@ def sync_verifier_user(db: Session) -> User:
         role="admin",
         is_active=True,
     )
-

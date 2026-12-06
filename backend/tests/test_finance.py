@@ -90,9 +90,15 @@ def test_finance_update_does_not_take_spent_from_client(client, auth_headers, pr
         for tid in (f"{pid}-t1", f"{pid}-t2"):
             db.get(Task, tid).actual_cost = None
         db.commit()
-    res = client.put(
+    rejected = client.put(
         f"/api/v1/finances/{pid}",
         json={"total_budget": 300, "spent": 999, "committed": 0, "breakdown": {}},
+        headers=auth_headers,
+    )
+    assert rejected.status_code == 422
+    res = client.put(
+        f"/api/v1/finances/{pid}",
+        json={"total_budget": 300, "committed": 0, "breakdown": {}},
         headers=auth_headers,
     )
     assert res.status_code == 200, res.text

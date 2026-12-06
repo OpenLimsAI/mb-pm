@@ -83,17 +83,17 @@ def test_project_metadata_and_members_reject_stale_drafts(client, auth_headers, 
     first = client.patch(
         path,
         headers=auth_headers,
-        json={"name": "第一位同事的修改", "expected_revision": original["revision"]},
+        json={"pm_notes": "第一位同事的修改", "expected_revision": original["revision"]},
     )
     assert first.status_code == 200, first.text
     assert first.json()["revision"] > original["revision"]
     stale = client.patch(
         path,
         headers=auth_headers,
-        json={"name": "旧草稿", "expected_revision": original["revision"]},
+        json={"pm_notes": "旧草稿", "expected_revision": original["revision"]},
     )
     assert stale.status_code == 409
-    assert stale.json()["detail"]["current"]["name"] == "第一位同事的修改"
+    assert stale.json()["detail"]["current"]["pm_notes"] == "第一位同事的修改"
     members = first.json()["member_ids"]
     team = client.put(
         path + "/members",
@@ -110,4 +110,4 @@ def test_project_metadata_and_members_reject_stale_drafts(client, auth_headers, 
     )
     assert stale_team.status_code == 409
     with SessionLocal() as db:
-        assert db.get(Project, pid).name == "第一位同事的修改"
+        assert db.get(Project, pid).pm_notes == "第一位同事的修改"

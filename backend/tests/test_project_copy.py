@@ -7,7 +7,7 @@ import pytest
 
 @pytest.mark.parametrize("role", ["admin", "cmc_lead", "project_lead", "rd"])
 def test_copy_project_endpoint_is_forbidden(client, project_factory, iam_user, bearer, role):
-    uid = iam_user(f"copy-forbid-{role}", role)
+    uid = iam_user(f"cp-{role[:8]}", role)
     pid = project_factory("t-admin")
     res = client.post(
         f"/api/v1/projects/{pid}/copy",
