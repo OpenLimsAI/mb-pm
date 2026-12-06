@@ -103,6 +103,8 @@ PM 保留 `mp-pm` 客户端。正式门户需配置 `PORTAL_PUBLIC_URL`、`PORTA
 | `PORTAL_CLIENT_SECRET` | 门户客户端密钥，仅保存在后端 |
 | `PORTAL_JWKS_URL` | 可选公钥端点覆盖，须包含门户签名证书 |
 | `PMS_PUBLIC_URL` | 项目管理 origin：`https://pm.openlims.ai` |
+| `MDM_PUBLIC_URL` | 主数据管理入口根路径（如 `https://www.openlims.ai/mdm/`） |
+| `MDM_SYNC_SECRET` | 主数据到项目管理服务端 HMAC-SHA256 自动同步共享密钥（≥32 字符随机值，仅服务端保存） |
 | `CASDOOR_ENDPOINT` | 公网 IAM 地址，同时用于 issuer 验证 |
 | `CASDOOR_INTERNAL_URL` | 后端换码及拉取公钥的内部地址 |
 | `IAM_COOKIE_SECURE` | HTTPS 生产环境设为 `true` |

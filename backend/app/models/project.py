@@ -2,7 +2,7 @@
 
 from datetime import date
 
-from sqlalchemy import Date, ForeignKey, Integer, PrimaryKeyConstraint, String, Text
+from sqlalchemy import JSON, Boolean, Date, ForeignKey, Integer, PrimaryKeyConstraint, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin
@@ -39,6 +39,11 @@ class Project(Base, TimestampMixin):
     template_version: Mapped[str | None] = mapped_column(String(20))
 
     description: Mapped[str | None] = mapped_column(Text)
+    pm_notes: Mapped[str | None] = mapped_column(Text)
+    mdm_info: Mapped[dict | None] = mapped_column(JSON)
+    mdm_deleted: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
 
     revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
     __mapper_args__ = {"version_id_col": revision}

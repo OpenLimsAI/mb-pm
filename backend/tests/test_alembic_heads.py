@@ -14,4 +14,4 @@ def test_alembic_has_single_head():
     config = Config(str(backend_dir / "alembic.ini"))
     config.set_main_option("script_location", str(backend_dir / "alembic"))
     script = ScriptDirectory.from_config(config)
-    assert script.get_heads() == ["033"]
+    assert script.get_heads() == ["034"]

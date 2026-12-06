@@ -3,9 +3,10 @@
 // 已有对象的 key 就是其 id，新建对象用 new-* 临时 key；前置依赖一律用 key 引用。
 // 规则与后端 services/structure.py 一致：已开始或已录实际花费的任务不能删；不自动顺延日期，只提示冲突。
 
-import type { Module, Stage, TaskStatus } from '../types'
+import type { MDMProjectInfo, Module, ProductType, Stage, TaskStatus, TemplateNode } from '../types'
 import type { StructureSaveRequest, StructureSnapshot } from '../api/structure'
 import { detectCycle } from './dependency-utils'
+import { instantiateTemplate } from './instantiate'
 import { byWbsOrder } from './taskOrder'
 
 export interface DraftTask {
@@ -37,12 +38,25 @@ export interface DraftSub {
 
 export interface ProjectDraft {
   version: string
-  /** 进入编辑模式时的项目编号（新任务编号按它生成，保存时再换成新编号） */
+  /** 主数据只读字段：项目编号、名称、描述与主数据登记快照 */
   projectCode: string
   projectName: string
-  /** 项目本身（Lv1）：编辑中的编号与名称 */
-  project: { code: string; name: string }
-  /** 改了项目编号时，以原编号开头的任务编号一起换成新编号 */
+  description: string | null
+  mdmInfo: MDMProjectInfo | null
+  /** 项目管理可补充字段（Lv1） */
+  project: {
+    code: string
+    name: string
+    ownerId: string
+    productType: ProductType
+    currentStage: Stage
+    targetStage: Stage
+    plannedStart: string
+    plannedEnd: string
+    pmNotes: string
+    templateId: string | null
+    templateVersion: string | null
+  }
   recodeTasks: boolean
   projectStart: string
   ownerId: string
@@ -78,8 +92,22 @@ export function fromSnapshot(snap: StructureSnapshot): ProjectDraft {
     version: snap.version,
     projectCode: snap.project.code,
     projectName: snap.project.name,
-    project: { code: snap.project.code, name: snap.project.name },
-    recodeTasks: true,
+    description: snap.project.description ?? null,
+    mdmInfo: snap.project.mdmInfo ?? null,
+    project: {
+      code: snap.project.code,
+      name: snap.project.name,
+      ownerId: snap.project.ownerId,
+      productType: snap.project.productType ?? '单抗',
+      currentStage: snap.project.currentStage ?? 'IND',
+      targetStage: snap.project.targetStage ?? 'BLA',
+      plannedStart: snap.project.storedPlannedStart ?? snap.project.plannedStart,
+      plannedEnd: snap.project.storedPlannedEnd ?? snap.project.plannedEnd,
+      pmNotes: snap.project.pmNotes ?? '',
+      templateId: snap.project.templateId ?? null,
+      templateVersion: snap.project.templateVersion ?? null,
+    },
+    recodeTasks: false,
     projectStart: snap.project.plannedStart,
     ownerId: snap.project.ownerId,
     subs: [...snap.subProjects]
@@ -128,7 +156,13 @@ export function effectiveCode(draft: ProjectDraft, code: string): string {
 export const projectCodeChanged = (draft: ProjectDraft) => draft.project.code.trim() !== draft.projectCode
 
 export function updateProjectInfo(draft: ProjectDraft, patch: Partial<ProjectDraft['project']>): ProjectDraft {
-  return { ...draft, project: { ...draft.project, ...patch } }
+  const nextProject = { ...draft.project, ...patch }
+  return {
+    ...draft,
+    project: nextProject,
+    ownerId: nextProject.ownerId,
+    projectStart: nextProject.plannedStart || draft.projectStart,
+  }
 }
 
 export const setRecodeTasks = (draft: ProjectDraft, recodeTasks: boolean): ProjectDraft => ({ ...draft, recodeTasks })
@@ -137,7 +171,17 @@ export function toSaveRequest(draft: ProjectDraft, summary: string): StructureSa
   return {
     version: draft.version,
     summary: summary.trim() || undefined,
-    project: { code: draft.project.code.trim(), name: draft.project.name.trim() },
+    project: {
+      ownerId: draft.project.ownerId,
+      productType: draft.project.productType,
+      currentStage: draft.project.currentStage,
+      targetStage: draft.project.targetStage,
+      plannedStart: draft.project.plannedStart,
+      plannedEnd: draft.project.plannedEnd,
+      pmNotes: draft.project.pmNotes.trim() || null,
+      templateId: draft.project.templateId,
+      templateVersion: draft.project.templateVersion,
+    },
     subProjects: draft.subs.map((s) => ({
       id: s.id,
       key: s.key,
@@ -176,11 +220,10 @@ export function counts(draft: ProjectDraft) {
 
 /** 保存前的必填检查；返回第一条问题，没有则为 null。 */
 export function draftProblem(draft: ProjectDraft): string | null {
-  const code = draft.project.code.trim()
-  const name = draft.project.name.trim()
-  if (!code || !name) return '请填写项目编号和项目名称'
-  if (code.length > 40) return '项目编号最多 40 个字符'
-  if (name.length > 200) return '项目名称最多 200 个字符'
+  if (!draft.project.ownerId) return '请选择项目负责人'
+  if (draft.project.plannedStart && draft.project.plannedEnd && draft.project.plannedEnd < draft.project.plannedStart) {
+    return '初始计划结束日期不能早于计划开始日期'
+  }
   for (const s of draft.subs) {
     if (!s.name.trim()) return '有子项目没有填写名称'
     if (!s.module || !s.stage) return `子项目「${s.name}」需要选择模块和阶段`
@@ -335,4 +378,143 @@ export function latestPredecessorEnd(draft: ProjectDraft, predecessors: string[]
   const byKey = new Map(allTasks(draft).map(({ task }) => [task.key, task]))
   const ends = predecessors.map((p) => byKey.get(p)).filter((p): p is DraftTask => !!p).map((p) => (p.isMilestone ? p.plannedStart : p.plannedEnd))
   return ends.length ? ends.sort().at(-1)! : null
+}
+
+/** 在「修改项目」草稿中套用研发模板生成三级任务树（仅当尚无已锁定任务时调用）。 */
+export function applyTemplateToDraft(
+  draft: ProjectDraft,
+  structure: TemplateNode,
+  startDate: string,
+  ownerId: string,
+  templateMeta: { id: string; version: string },
+): { draft: ProjectDraft; suggestedBudget: number } {
+  const inst = instantiateTemplate(structure, {
+    projectId: 'draft',
+    projectCode: draft.projectCode,
+    projectStartDate: startDate,
+    ownerByRole: { '上游': ownerId, '下游': ownerId, '制剂': ownerId, '分析': ownerId, '稳定性': ownerId, '工艺验证': ownerId, 'CMC综合': ownerId },
+    fallbackOwnerId: ownerId,
+  })
+  const taskIdToKey = new Map<string, string>()
+  for (const t of inst.tasks) taskIdToKey.set(t.id, newKey('t'))
+  const predsByOldId = new Map<string, string[]>()
+  for (const d of inst.dependencies) {
+    const pk = taskIdToKey.get(d.predecessorId)
+    if (pk) predsByOldId.set(d.successorId, [...(predsByOldId.get(d.successorId) ?? []), pk])
+  }
+  const subs: DraftSub[] = inst.subProjects.map((s) => ({
+    key: newKey('sp'),
+    id: null,
+    name: s.name,
+    module: s.module,
+    stage: s.stage,
+    tasks: inst.tasks
+      .filter((t) => t.subProjectId === s.id)
+      .map((t) => ({
+        key: taskIdToKey.get(t.id)!,
+        id: null,
+        code: t.code.slice(0, TASK_CODE_MAX),
+        name: t.name,
+        isMilestone: t.isMilestone,
+        ownerId: t.ownerId,
+        plannedStart: t.plannedStart,
+        plannedEnd: t.isMilestone ? t.plannedStart : t.plannedEnd,
+        estimatedEffort: t.estimatedEffort,
+        costBudget: t.costBudget ?? null,
+        notes: t.notes ?? '',
+        predecessors: predsByOldId.get(t.id) ?? [],
+        status: '未开始',
+        progress: 0,
+        lockedReason: null,
+      })),
+  }))
+  const suggestedBudget = Math.round(inst.tasks.reduce((sum, t) => sum + (t.costBudget ?? 0), 0) * 100) / 100
+  const plannedEnd = inst.tasks.reduce((mx, t) => (t.plannedEnd > mx ? t.plannedEnd : mx), startDate)
+  return {
+    suggestedBudget,
+    draft: {
+      ...draft,
+      projectStart: startDate,
+      project: {
+        ...draft.project,
+        plannedStart: startDate,
+        plannedEnd,
+        templateId: templateMeta.id,
+        templateVersion: templateMeta.version,
+      },
+      subs,
+    },
+  }
+}
+
+/** 在「修改项目」草稿中复制另一已有项目的子项目 / 任务 / 前置依赖（自动平移日期并替换项目编号前缀）。 */
+export function applyCopiedSnapshotToDraft(
+  draft: ProjectDraft,
+  source: StructureSnapshot,
+  startDate: string,
+  ownerId: string,
+): { draft: ProjectDraft; suggestedBudget: number } {
+  const shiftDays = Math.round((toUTC(startDate) - toUTC(source.project.plannedStart)) / DAY)
+  const taskIdToKey = new Map<string, string>()
+  for (const t of source.tasks) taskIdToKey.set(t.id, newKey('t'))
+  const predsByOldId = new Map<string, string[]>()
+  for (const d of source.dependencies) {
+    const pk = taskIdToKey.get(d.predecessorId)
+    if (pk) predsByOldId.set(d.successorId, [...(predsByOldId.get(d.successorId) ?? []), pk])
+  }
+  const srcPrefix = `${source.project.code}-`
+  const recode = (code: string, index: number) => {
+    if (code.startsWith(srcPrefix)) {
+      const next = `${draft.projectCode}-${code.slice(srcPrefix.length)}`
+      if (next.length <= TASK_CODE_MAX) return next
+    }
+    const fallback = `${draft.projectCode}-T-${String(index + 1).padStart(3, '0')}`
+    return fallback.slice(0, TASK_CODE_MAX)
+  }
+  let idx = 0
+  const subs: DraftSub[] = [...source.subProjects]
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+    .map((s) => ({
+      key: newKey('sp'),
+      id: null,
+      name: s.name,
+      module: s.module as Module,
+      stage: s.stage as Stage,
+      tasks: source.tasks
+        .filter((t) => t.subProjectId === s.id)
+        .sort(byWbsOrder)
+        .map((t) => {
+          const ps = addDays(t.plannedStart, shiftDays)
+          const pe = t.isMilestone ? ps : addDays(t.plannedEnd, shiftDays)
+          return {
+            key: taskIdToKey.get(t.id)!,
+            id: null,
+            code: recode(t.code, idx++),
+            name: t.name,
+            isMilestone: t.isMilestone,
+            ownerId,
+            plannedStart: ps,
+            plannedEnd: pe,
+            estimatedEffort: t.estimatedEffort,
+            costBudget: t.costBudget,
+            notes: t.notes ?? '',
+            predecessors: predsByOldId.get(t.id) ?? [],
+            status: '未开始',
+            progress: 0,
+            lockedReason: null,
+          }
+        }),
+    }))
+  const suggestedBudget = Math.round(source.tasks.reduce((sum, t) => sum + (t.costBudget ?? 0), 0) * 100) / 100
+  const allDates = subs.flatMap((s) => s.tasks.map((t) => t.plannedEnd))
+  const plannedEnd = allDates.reduce((mx, d) => (d > mx ? d : mx), startDate)
+  return {
+    suggestedBudget,
+    draft: {
+      ...draft,
+      projectStart: startDate,
+      project: { ...draft.project, plannedStart: startDate, plannedEnd },
+      subs,
+    },
+  }
 }

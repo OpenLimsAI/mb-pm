@@ -1,13 +1,30 @@
 // 项目结构编辑（编辑模式）API —— 读取结构快照，统一保存编辑后的完整结构（后端一个事务）。
 import { api } from './client'
 import type { ProjectFinanceDTO, ProjectFinanceInput } from './finances'
-import type { TaskStatus } from '../types'
+import type { MDMProjectInfo, ProductType, Stage, TaskStatus } from '../types'
 
 export interface StructureSnapshot {
   finance: ProjectFinanceDTO | null
   version: string
   /** plannedStart / plannedEnd 按任务实时派生 */
-  project: { id: string; code: string; name: string; ownerId: string; plannedStart: string; plannedEnd: string }
+  project: {
+    id: string
+    code: string
+    name: string
+    ownerId: string
+    productType?: ProductType
+    currentStage?: Stage
+    targetStage?: Stage
+    plannedStart: string
+    plannedEnd: string
+    storedPlannedStart?: string
+    storedPlannedEnd?: string
+    description?: string | null
+    pmNotes?: string | null
+    templateId?: string | null
+    templateVersion?: string | null
+    mdmInfo?: MDMProjectInfo | null
+  }
   subProjects: { id: string; name: string; module: string; stage: string; sortOrder: number; status: TaskStatus; progress: number }[]
   tasks: {
     id: string
@@ -36,8 +53,20 @@ export interface StructureSaveRequest {
   finance?: ProjectFinanceInput
   version: string
   summary?: string
-  /** 项目本身（Lv1）的编号与名称 */
-  project?: { code: string; name: string }
+  /** 项目管理补充信息（Lv1）；主数据编码与名称只读 */
+  project?: {
+    code?: string
+    name?: string
+    ownerId?: string
+    productType?: ProductType
+    currentStage?: Stage
+    targetStage?: Stage
+    plannedStart?: string
+    plannedEnd?: string
+    pmNotes?: string | null
+    templateId?: string | null
+    templateVersion?: string | null
+  }
   subProjects: {
     id: string | null
     key: string

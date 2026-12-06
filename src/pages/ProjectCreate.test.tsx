@@ -1,149 +1,117 @@
 import { fireEvent, render, screen } from '@testing-library/react'
-import { beforeEach, expect, test, vi } from 'vitest'
-import { MemoryRouter } from 'react-router-dom'
+import { expect, test } from 'vitest'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import ProjectCreate from './ProjectCreate'
-import { createProjectBundle } from '../data/bootstrap'
-import { useTemplatesStore } from '../store/templates'
-import { useDataStore } from '../store/data'
-import type { Template } from '../types'
-import type { ProjectBundle } from '../store/projects'
+import * as S from '../lib/projectStructure'
+import type { StructureSnapshot } from '../api/structure'
+import type { TemplateNode } from '../types'
 
-vi.mock('../data/bootstrap', () => ({
-  createProjectBundle: vi.fn(async (bundle: ProjectBundle) => bundle.project.id),
-}))
-
-vi.mock('../store/templates', async () => {
-  const { create } = await import('zustand')
-  return { useTemplatesStore: create<{ templates: Template[] }>(() => ({ templates: [] })) }
-})
-
-const template: Template = {
-  id: 'test-template', name: '测试工艺模板', productType: '单抗', currentVersion: 'V1.0',
-  description: '测试用任务树', isActive: true, createdBy: 'u2',
-  createdAt: '2026-10-21', updatedAt: '2026-10-21',
-  versions: [{
-    id: 'test-version', templateId: 'test-template', versionNumber: 'V1.0',
-    changeSummary: '', changeSource: 'visual_edit', modifiedBy: 'u2', modifiedAt: '2026-10-21', isCurrent: true,
-    structureJson: {
-      id: 'root', name: '工艺开发', children: [{
-        id: 'sub', name: '上游开发', module: 'USP', children: [{
-          id: 'task', taskCode: 'USP-001', name: '工艺研究', defaultDuration: 14, costBudget: 25,
-        }],
-      }],
+const templateTree: TemplateNode = {
+  id: 'root',
+  name: '工艺开发',
+  children: [
+    {
+      id: 'sub',
+      name: '上游开发',
+      module: 'USP',
+      stage: '临床前',
+      children: [
+        {
+          id: 'task',
+          taskCode: 'USP-001',
+          name: '工艺研究',
+          defaultDuration: 14,
+          costBudget: 25,
+        },
+      ],
     },
-  }],
+  ],
 }
 
-beforeEach(() => {
-  vi.mocked(createProjectBundle).mockReset().mockImplementation(async (bundle) => bundle.project.id)
-  useTemplatesStore.setState({ templates: [template] })
-  useDataStore.setState({ mode: 'mock' })
-})
-
-function startProject() {
-  render(<MemoryRouter><ProjectCreate /></MemoryRouter>)
-  fireEvent.change(screen.getByPlaceholderText('CMAB00028'), { target: { value: 'BLANK-01' } })
-  fireEvent.change(screen.getByPlaceholderText('如：CMAB-28 抗XX单抗'), { target: { value: '自主规划项目' } })
-  fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 'u2' } })
-  fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+const blankSnap: StructureSnapshot = {
+  version: 'v'.repeat(64),
+  finance: null,
+  project: {
+    id: 'p-mdm-1',
+    code: 'CMAB-PRJ-2026-0009',
+    name: '主数据同步项目',
+    ownerId: 'u2',
+    productType: '单抗',
+    currentStage: '临床前',
+    targetStage: 'IND',
+    plannedStart: '2026-12-01',
+    plannedEnd: '2027-12-01',
+    mdmInfo: { projectCode: 'CMAB-PRJ-2026-0009', projectName: '主数据同步项目', status: 'proposed' },
+  },
+  subProjects: [],
+  tasks: [],
+  dependencies: [],
 }
 
-test('没有模板时仍可明确选择空白项目，以零任务和独立预算创建', async () => {
-  useTemplatesStore.setState({ templates: [] })
-  startProject()
-  expect(screen.getByRole('button', { name: '下一步' })).toBeDisabled()
-  fireEvent.click(screen.getByRole('button', { name: /空白项目/ }))
-  fireEvent.click(screen.getByRole('button', { name: '下一步' }))
-  expect(screen.getByRole('heading', { name: '确认空白项目' })).toBeInTheDocument()
-  const budget = screen.getByLabelText(/项目总预算/)
-  expect(budget).toHaveValue('0')
-  fireEvent.change(budget, { target: { value: '120.50' } })
-  fireEvent.click(screen.getByRole('button', { name: '确认创建' }))
-  expect(await screen.findByRole('heading', { name: /项目创建成功/ })).toBeInTheDocument()
-  expect(createProjectBundle).toHaveBeenCalledTimes(1)
-  expect(vi.mocked(createProjectBundle).mock.calls[0][0]).toMatchObject({
-    project: { code: 'BLANK-01', name: '自主规划项目', ownerId: 'u2', templateId: null, templateVersion: null, progress: 0, health: 'green' },
-    subProjects: [], tasks: [], dependencies: [], finance: { totalBudget: 120.5, spent: 0, committed: 0 },
-  })
-  expect(screen.getByText(/已创建为空白项目/)).toBeInTheDocument()
-  expect(screen.getByText(/项目仅保存在本机浏览器/)).toBeInTheDocument()
+test('访问 /projects/new 提示项目仅能在主数据管理中创建并提供跳转入口', () => {
+  render(
+    <MemoryRouter initialEntries={['/projects/new']}>
+      <Routes>
+        <Route path="/projects/new" element={<ProjectCreate />} />
+        <Route path="/launch/mdm" element={<div>主数据跳转页</div>} />
+        <Route path="/projects" element={<div>项目列表页</div>} />
+      </Routes>
+    </MemoryRouter>,
+  )
+  expect(screen.getByRole('heading', { name: /所有项目只能在「主数据管理」模块中创建/ })).toBeInTheDocument()
+  expect(screen.getByText(/主数据唯一建项治理/)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: /前往主数据管理创建项目/ }))
+  expect(screen.getByText('主数据跳转页')).toBeInTheDocument()
 })
 
-test('从模板预览返回改选空白项目，不带入旧任务和模板预算', async () => {
-  startProject()
-  fireEvent.click(screen.getByRole('button', { name: /测试工艺模板/ }))
-  fireEvent.click(screen.getByRole('button', { name: '下一步' }))
-  expect(screen.getByText('工艺研究')).toBeInTheDocument()
-  expect(screen.getByLabelText(/项目总预算/)).toHaveValue('25')
-  fireEvent.click(screen.getByRole('button', { name: '上一步' }))
-  fireEvent.click(screen.getByRole('button', { name: /空白项目/ }))
-  fireEvent.click(screen.getByRole('button', { name: '下一步' }))
-  expect(screen.queryByText('工艺研究')).not.toBeInTheDocument()
-  expect(screen.getByLabelText(/项目总预算/)).toHaveValue('0')
-  fireEvent.click(screen.getByRole('button', { name: '确认创建' }))
-  await screen.findByRole('heading', { name: /项目创建成功/ })
-  expect(vi.mocked(createProjectBundle).mock.calls[0][0].tasks).toEqual([])
+test('修改项目草稿可一键套用研发模板生成任务树并保留主数据只读编码前缀', () => {
+  const draft = S.fromSnapshot(blankSnap)
+  const { draft: applied, suggestedBudget } = S.applyTemplateToDraft(
+    draft,
+    templateTree,
+    '2026-12-10',
+    'u2',
+    { id: 'tmpl-1', version: 'V1.0' },
+  )
+  expect(suggestedBudget).toBe(25)
+  expect(applied.subs).toHaveLength(1)
+  expect(applied.subs[0].tasks).toHaveLength(1)
+  expect(applied.subs[0].tasks[0].code).toBe('CMAB-PRJ-2026-0009-USP-001')
+  expect(applied.project.templateId).toBe('tmpl-1')
+  expect(applied.projectCode).toBe('CMAB-PRJ-2026-0009')
 })
 
-test('空白项目改选模板后仍实例化任务并保留模板关联', async () => {
-  useDataStore.setState({ mode: 'api' })
-  startProject()
-  fireEvent.click(screen.getByRole('button', { name: /空白项目/ }))
-  fireEvent.click(screen.getByRole('button', { name: '下一步' }))
-  fireEvent.click(screen.getByRole('button', { name: '上一步' }))
-  fireEvent.click(screen.getByRole('button', { name: /测试工艺模板/ }))
-  fireEvent.click(screen.getByRole('button', { name: '下一步' }))
-  expect(screen.getByText('工艺研究')).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: '确认创建' }))
-  await screen.findByRole('heading', { name: /项目创建成功/ })
-  const bundle = vi.mocked(createProjectBundle).mock.calls[0][0]
-  expect(bundle.project).toMatchObject({ templateId: template.id, templateVersion: 'V1.0' })
-  expect(bundle.subProjects).toHaveLength(1)
-  expect(bundle.tasks).toHaveLength(1)
-  expect(bundle.finance?.totalBudget).toBe(25)
-  expect(screen.getByText(/项目已保存到后端数据库/)).toBeInTheDocument()
-})
-
-test('模板任务删空仍阻止创建，只有明确选择空白项目才允许零任务', () => {
-  startProject()
-  fireEvent.click(screen.getByRole('button', { name: /测试工艺模板/ }))
-  fireEvent.click(screen.getByRole('button', { name: '下一步' }))
-  fireEvent.click(screen.getByRole('button', { name: '删除任务' }))
-  expect(screen.getByRole('button', { name: '确认创建' })).toBeDisabled()
-  expect(createProjectBundle).not.toHaveBeenCalled()
-})
-
-test('返回基本信息切换产品类型后，须重新确认创建方式', () => {
-  startProject()
-  fireEvent.click(screen.getByRole('button', { name: /测试工艺模板/ }))
-  fireEvent.click(screen.getByRole('button', { name: '上一步' }))
-  fireEvent.change(screen.getAllByRole('combobox')[1], { target: { value: '其他' } })
-  fireEvent.click(screen.getByRole('button', { name: '下一步' }))
-  expect(screen.getByRole('button', { name: '下一步' })).toBeDisabled()
-  expect(screen.queryByRole('button', { name: /测试工艺模板/ })).not.toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: /空白项目/ }))
-  fireEvent.click(screen.getByRole('button', { name: '下一步' }))
-  expect(screen.getByRole('heading', { name: '确认空白项目' })).toBeInTheDocument()
-})
-
-test('空白项目校验预算，保存失败后保留输入并可重试', async () => {
-  vi.mocked(createProjectBundle).mockRejectedValueOnce(new Error('offline'))
-  const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {})
-  try {
-    startProject()
-    fireEvent.click(screen.getByRole('button', { name: /空白项目/ }))
-    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
-    const budget = screen.getByLabelText(/项目总预算/)
-    fireEvent.change(budget, { target: { value: '-1' } })
-    expect(screen.getByRole('button', { name: '确认创建' })).toBeDisabled()
-    fireEvent.change(budget, { target: { value: '50' } })
-    fireEvent.click(screen.getByRole('button', { name: '确认创建' }))
-    expect(await screen.findByText(/创建失败，请确认后端/)).toBeInTheDocument()
-    expect(budget).toHaveValue('50')
-    fireEvent.click(screen.getByRole('button', { name: '确认创建' }))
-    await screen.findByRole('heading', { name: /项目创建成功/ })
-    expect(createProjectBundle).toHaveBeenCalledTimes(2)
-  } finally {
-    errorLog.mockRestore()
+test('修改项目草稿可从已有项目复制结构并自动平移日期与编码前缀', () => {
+  const draft = S.fromSnapshot(blankSnap)
+  const source: StructureSnapshot = {
+    version: 's'.repeat(64),
+    finance: null,
+    project: {
+      id: 'p-src',
+      code: 'CMAB-PRJ-2026-0001',
+      name: '源项目',
+      ownerId: 'u1',
+      plannedStart: '2026-10-01',
+      plannedEnd: '2026-10-15',
+    },
+    subProjects: [{ id: 'sp-1', name: '分析开发', module: '分析方法', stage: 'IND', sortOrder: 1, status: '进行中', progress: 50 }],
+    tasks: [{
+      id: 'tk-1', subProjectId: 'sp-1', code: 'CMAB-PRJ-2026-0001-AM-001', name: '方法验证',
+      isMilestone: false, ownerId: 'u1', plannedStart: '2026-10-01', plannedEnd: '2026-10-11',
+      estimatedEffort: 5, costBudget: 18, notes: '备注', status: '已完成', progress: 100,
+      actualCost: 10, lockedReason: '已开始', sortOrder: 1,
+    }],
+    dependencies: [],
   }
+  const { draft: copied, suggestedBudget } = S.applyCopiedSnapshotToDraft(draft, source, '2026-11-01', 'u2')
+  expect(suggestedBudget).toBe(18)
+  expect(copied.subs).toHaveLength(1)
+  expect(copied.subs[0].tasks[0]).toMatchObject({
+    code: 'CMAB-PRJ-2026-0009-AM-001',
+    status: '未开始',
+    progress: 0,
+    plannedStart: '2026-11-01',
+    plannedEnd: '2026-11-11',
+    ownerId: 'u2',
+  })
 })

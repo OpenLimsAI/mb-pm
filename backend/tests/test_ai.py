@@ -211,8 +211,10 @@ def test_generation_snapshot_history_stale_and_delete(client, auth_headers, proj
         db.get(Task, project + "a").progress = 50
         db.commit()
     assert client.get(endpoint, headers=auth_headers).json()[0]["stale"] is True
-    assert client.delete(f"/api/v1/projects/{project}", headers=auth_headers).status_code == 204
+    assert client.delete(f"/api/v1/projects/{project}", headers=auth_headers).status_code == 403
     with SessionLocal() as db:
+        ai.delete_project_ai_analyses(db, project)
+        db.commit()
         assert db.get(ProjectAIAnalysis, report["id"]) is None
 
 

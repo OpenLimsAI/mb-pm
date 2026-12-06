@@ -35,6 +35,9 @@ class ProjectCreate(ProjectBase):
 class ProjectUpdate(DatedInput):
     expected_revision: int | None = Field(default=None, ge=1)
     name: str | None = None
+    product_type: Literal["单抗", "多抗", "其他"] | None = None
+    current_stage: Literal["临床前", "IND", "Ph1/2", "Ph3", "BLA", "商业化", "上市后"] | None = None
+    target_stage: Literal["临床前", "IND", "Ph1/2", "Ph3", "BLA", "商业化", "上市后"] | None = None
     owner_id: str | None = None
     member_ids: list[str] | None = None
     status: ProjectStatus | None = None
@@ -42,13 +45,27 @@ class ProjectUpdate(DatedInput):
     progress: int | None = Field(default=None, ge=0, le=100)
     planned_start: date | None = None
     planned_end: date | None = None
+    template_id: str | None = None
+    template_version: str | None = None
     description: str | None = None
+    pm_notes: str | None = Field(default=None, max_length=4000)
 
     @model_validator(mode="after")
     def required_fields_not_null(self):
         return reject_null_fields(
             self,
-            {"name", "owner_id", "status", "health", "progress", "planned_start", "planned_end"},
+            {
+                "name",
+                "product_type",
+                "current_stage",
+                "target_stage",
+                "owner_id",
+                "status",
+                "health",
+                "progress",
+                "planned_start",
+                "planned_end",
+            },
         )
 
 
@@ -89,6 +106,8 @@ class ProjectOut(ProjectBase):
     id: str
     revision: int = 1
     progress_method: Literal["equal", "effort", "custom"] = "equal"
+    pm_notes: str | None = None
+    mdm_info: dict | None = None
 
     @classmethod
     def from_orm_with_members(cls, project) -> "ProjectOut":
@@ -112,4 +131,6 @@ class ProjectOut(ProjectBase):
             template_id=project.template_id,
             template_version=project.template_version,
             description=project.description,
+            pm_notes=project.pm_notes,
+            mdm_info=project.mdm_info,
         )

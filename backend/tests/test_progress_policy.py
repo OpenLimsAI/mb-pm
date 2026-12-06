@@ -248,20 +248,7 @@ def test_baseline_and_copy_preserve_progress_policy_and_weights(
         headers=auth_headers,
         json={"code": f"{pid}-copy", "name": "按投入执行的新项目"},
     )
-    assert copied.status_code == 201, copied.text
-    copied_id = copied.json()["id"]
-    try:
-        assert copied.json()["progress_method"] == "custom"
-        with SessionLocal() as db:
-            rows = db.query(Task).join(SubProject).filter(SubProject.project_id == copied_id).all()
-            assert sorted(
-                float(t.progress_weight) if t.progress_weight is not None else -1 for t in rows
-            ) == [-1, 3]
-            assert all(t.progress == 0 and t.actual_cost is None for t in rows)
-    finally:
-        assert (
-            client.delete(f"/api/v1/projects/{copied_id}", headers=auth_headers).status_code == 204
-        )
+    assert copied.status_code == 403
 
 
 def test_structure_effort_change_recomputes_without_losing_custom_weights(

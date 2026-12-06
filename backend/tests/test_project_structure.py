@@ -377,7 +377,7 @@ def test_combined_budget_and_structure_save(client, auth_headers, project_factor
     snap = client.get(url(pid), headers=auth_headers).json()
     assert snap["finance"]["spent"] == 12.5
     body = payload_from(snap)
-    body["project"] = {"code": snap["project"]["code"], "name": "预算与项目一起更新"}
+    body["project"] = {"product_type": "多抗", "pm_notes": "预算与项目一起更新"}
     body["sub_projects"][0]["tasks"][0]["cost_budget"] = 80
     body["finance"] = {
         "total_budget": 300.25,
@@ -389,7 +389,8 @@ def test_combined_budget_and_structure_save(client, auth_headers, project_factor
     response = client.put(url(pid), json=body, headers=auth_headers)
     assert response.status_code == 200, response.text
     out = response.json()
-    assert out["project"]["name"] == "预算与项目一起更新"
+    assert out["project"]["product_type"] == "多抗"
+    assert out["project"]["pm_notes"] == "预算与项目一起更新"
     assert out["finance"]["total_budget"] == 300.25
     assert out["finance"]["committed"] == 20.5
     assert out["finance"]["breakdown"]["设备"] == 40

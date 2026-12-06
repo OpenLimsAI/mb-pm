@@ -10,7 +10,6 @@ import { projectStorageKey, readProjectNavigation, recordProjectVisit } from '..
 import type { Project, SubProject, Task, User } from '../types'
 
 vi.mock('../components/task/TaskDrawer', () => ({ TaskDrawer: ({ task, onClose }: { task: Task | null; onClose: () => void }) => task ? <div role="dialog" aria-label={task.name}><button onClick={onClose}>关闭任务</button></div> : null }))
-vi.mock('../components/projects/CopyProjectDialog', () => ({ CopyProjectDialog: () => null }))
 const user: User = { id: 'u1', username: 'test', displayName: '测试负责人', role: 'cmc_lead', email: '', weeklyAvailableHours: 40, isActive: true, avatarColor: '' }
 const project: Project = { id: 'p1', code: 'QA-01', name: '质量项目', ownerId: 'u1', productType: '其他', currentStage: '上市后', targetStage: '上市后', status: '活跃', health: 'green', plannedStart: '2026-11-01', plannedEnd: '2027-10-30', progress: 22, templateId: null, templateVersion: null }
 const sub: SubProject = { id: 's1', projectId: 'p1', name: '质量研究', stage: '上市后', module: '其他', status: '进行中', progress: 22, sortOrder: 0 }
@@ -37,6 +36,9 @@ function start(entry = '/projects') {
 }
 test('first visit defaults to whole-card direct navigation and return preserves search/view', () => {
   start()
+  expect(screen.queryByRole('button', { name: '创建项目' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '复制项目' })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '修改项目' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: '卡片' })).toHaveAttribute('aria-pressed', 'true')
   fireEvent.change(screen.getByRole('searchbox', { name: '搜索项目' }), { target: { value: '质量' } })
   expect(screen.queryByRole('link', { name: '进入项目：第二项目' })).not.toBeInTheDocument()
@@ -111,6 +113,7 @@ test('header search updates the same route and member role does not gain managem
   start()
   expect(screen.queryByRole('button', { name: '创建项目' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: '复制项目' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '修改项目' })).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '工作台' }))
   fireEvent.change(screen.getByRole('textbox', { name: '搜索项目、任务、里程碑或负责人' }), { target: { value: '第二' } })
   fireEvent.submit(screen.getByRole('search'))

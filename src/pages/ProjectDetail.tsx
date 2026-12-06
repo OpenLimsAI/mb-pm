@@ -62,8 +62,14 @@ export default function ProjectDetail() {
   const requestedTask = params.get('task')
   const drawerTaskId = requestedTask && findTask(requestedTask)?.subProjectId && project && subProjects.some(s => s.id === findTask(requestedTask)?.subProjectId && s.projectId === project.id) ? requestedTask : null
   const setDrawerTaskId = (value: string | null) => { const next = new URLSearchParams(params); if (value) next.set('task', value); else next.delete('task'); setParams(next, { replace: true }) }
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useState(() => params.get('edit') === '1' && canEditProject && online)
   const [notice, setNotice] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (params.get('edit') === '1' && canEditProject && online) {
+      setEditing(true)
+    }
+  }, [params, canEditProject, online])
 
   useEffect(() => {
     if (!notice) return
@@ -107,6 +113,11 @@ export default function ProjectDetail() {
           project={project}
           onExit={(message) => {
             setEditing(false)
+            if (params.has('edit')) {
+              const next = new URLSearchParams(params)
+              next.delete('edit')
+              setParams(next, { replace: true })
+            }
             if (message) setNotice(message)
           }}
         />

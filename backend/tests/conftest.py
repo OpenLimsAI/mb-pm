@@ -45,6 +45,7 @@ from app.main import app  # noqa: E402
 from app.services import members  # noqa: E402
 from app.models import (  # noqa: E402
     IAMIdentity,
+    MDMProjectReceipt,
     Project,
     ProjectBaseline,
     ProjectFinance,
@@ -230,7 +231,13 @@ def _purge_project(project_id: str) -> None:
             TaskDependency.predecessor_id.in_(task_ids) | TaskDependency.successor_id.in_(task_ids)
         ).delete(synchronize_session=False)
         db.query(Task).filter(Task.id.in_(task_ids)).delete(synchronize_session=False)
-        for model in (SubProject, ProjectMember, ProjectFinance, ProjectBaseline):
+        for model in (
+            SubProject,
+            ProjectMember,
+            ProjectFinance,
+            ProjectBaseline,
+            MDMProjectReceipt,
+        ):
             db.query(model).filter_by(project_id=project_id).delete(synchronize_session=False)
         db.query(Project).filter_by(id=project_id).delete(synchronize_session=False)
         db.commit()

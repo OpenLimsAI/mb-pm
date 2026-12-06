@@ -122,59 +122,39 @@ def test_backfill_keeps_display_order_and_updated_at(project_factory, client):
     assert after == before  # 补号不是用户修改，不动 updated_at
 
 
-def test_import_and_copy_keep_order(client, auth_headers, project_factory):
-    pid = f"tp-{uuid4().hex[:10]}"
-    sub = f"{pid}-sp"
-    tasks = [
-        {
-            "id": f"{pid}-{c}",
-            "code": c,
-            "name": c,
-            "sub_project_id": sub,
-            "owner_id": "t-admin",
-            "planned_start": start,
-            "planned_end": start,
-        }
-        for c, start in (("B", "2026-05-01"), ("A", "2026-01-01"))
-    ]
-    res = client.post(
-        "/api/v1/projects/import",
+def test_structure_save_preserves_submitted_order(client, auth_headers, project_factory):
+    """结构保存按提交（模板）顺序写入 sort_order，而不是按计划开始日期重排。"""
+    pid = project_factory("t-admin")
+    snap = client.get(f"/api/v1/projects/{pid}/structure", headers=auth_headers).json()
+    res = client.put(
+        f"/api/v1/projects/{pid}/structure",
         json={
-            "project": {
-                "id": pid,
-                "code": pid.upper(),
-                "name": "导入",
-                "product_type": "单抗",
-                "current_stage": "IND",
-                "target_stage": "Ph3",
-                "owner_id": "t-admin",
-                "status": "活跃",
-                "health": "green",
-                "planned_start": "2026-01-01",
-                "planned_end": "2026-12-31",
-            },
+            "version": snap["version"],
             "sub_projects": [
-                {"id": sub, "name": "S", "project_id": pid, "stage": "IND", "module": "USP"}
+                {
+                    "key": "new-sub",
+                    "name": "S",
+                    "stage": "IND",
+                    "module": "USP",
+                    "tasks": [
+                        {
+                            "key": c,
+                            "code": c,
+                            "name": c,
+                            "owner_id": "t-admin",
+                            "planned_start": start,
+                            "planned_end": start,
+                        }
+                        for c, start in (("B", "2026-05-01"), ("A", "2026-01-01"))
+                    ],
+                }
             ],
-            "tasks": tasks,
         },
         headers=auth_headers,
     )
-    assert res.status_code == 201, res.text
-    assert orders(sub) == [("B", 1), ("A", 2)]  # 按提交（模板）顺序，而不是日期
-    res = client.post(
-        f"/api/v1/projects/{pid}/copy",
-        json={"code": f"CP-{uuid4().hex[:6]}", "name": "复制"},
-        headers=auth_headers,
-    )
-    assert res.status_code == 201, res.text
-    with SessionLocal() as db:
-        new_sub = db.query(SubProject).filter_by(project_id=res.json()["id"]).one()
-    assert orders(new_sub.id) == [("B", 1), ("A", 2)]
-    for project_id in (pid, res.json()["id"]):
-        assert (
-            client.delete(f"/api/v1/projects/{project_id}", headers=auth_headers).status_code == 204
-        )
+    assert res.status_code == 200, res.text
+    sub_id = res.json()["sub_projects"][0]["id"]
+    assert orders(sub_id) == [("B", 1), ("A", 2)]
 
 
 def test_startup_backfills_missing_order(project_factory, client, admin_user):

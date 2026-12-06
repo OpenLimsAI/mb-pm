@@ -113,6 +113,7 @@ class Settings(BaseSettings):
     # Explicit MDM root including deployment path; blank disables launch. No identity in URL.
     MDM_PUBLIC_URL: str = ""
     MDM_DELEGATION_CLIENT_ID: str = ""
+    MDM_SYNC_SECRET: str = Field(default="", repr=False)
     AGENT_DELEGATION_CLIENT_ID: str = ""  # 独立用户委托受众；空值关闭 Agent 接口。
     MDM_SOURCE_NAMESPACE: str = "mdm"
     OIDC_GLOBAL_LOGOUT_ENABLED: bool = False

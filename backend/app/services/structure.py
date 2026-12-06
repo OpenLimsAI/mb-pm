@@ -22,14 +22,23 @@ from fastapi.encoders import jsonable_encoder
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from app.models import AuditLog, Project, ProjectFinance, SubProject, Task, TaskDependency, User
+from app.models import (
+    AuditLog,
+    Project,
+    ProjectFinance,
+    SubProject,
+    Task,
+    TaskDependency,
+    Template,
+    User,
+)
 from app.models.task import TASK_WBS_ORDER
 from app.schemas.structure import StructureSaveIn
 from app.services.finance import finance_view, task_cost_totals, update_finance
 from app.services.rollup import live_span, recompute_project, recompute_subproject
 from app.services.task_collaboration_service import record_activity
 from app.services.task_state import task_state_patch
-from app.services.team import ADD_FIRST, team_ids
+from app.services.team import ADD_FIRST, include_assignees, team_ids
 
 ACTIVITY_FIELDS = ("name", "owner_id", "planned_start", "planned_end")
 
@@ -70,7 +79,17 @@ def _load(db: Session, project_id: str):
 def structure_version(project, subs, tasks, deps, finance=None) -> str:
     """结构指纹：只含编辑模式可改的字段（进度等日常录入不会让编辑中的草稿失效）。"""
     data = {
-        "project": [project.code, project.name],
+        "project": [
+            project.code,
+            project.name,
+            project.owner_id,
+            project.product_type,
+            project.current_stage,
+            project.target_stage,
+            project.pm_notes or "",
+            project.planned_start.isoformat(),
+            project.planned_end.isoformat(),
+        ],
         "finance": None
         if finance is None
         else {
@@ -124,8 +143,18 @@ def structure_snapshot(db: Session, project: Project) -> dict:
             "code": project.code,
             "name": project.name,
             "owner_id": project.owner_id,
+            "product_type": project.product_type,
+            "current_stage": project.current_stage,
+            "target_stage": project.target_stage,
             "planned_start": start.isoformat(),
             "planned_end": end.isoformat(),
+            "stored_planned_start": project.planned_start.isoformat(),
+            "stored_planned_end": project.planned_end.isoformat(),
+            "description": project.description,
+            "pm_notes": project.pm_notes,
+            "template_id": project.template_id,
+            "template_version": project.template_version,
+            "mdm_info": project.mdm_info,
         },
         "sub_projects": [
             {
@@ -249,10 +278,79 @@ def apply_structure(db: Session, project: Project, body: StructureSaveIn, actor:
         if task.planned_end < task.planned_start:
             raise _invalid(f"「{task.name}」的计划结束早于计划开始")
 
-    # 负责人：新建或改了负责人时必须是启用账号且在项目团队中；沿用原负责人不受影响
+    # 项目主数据字段（Lv1 编码与名称）严禁在 PM 修改；PM 补充字段仅负责人或管理员可改
+    if body.project is not None:
+        if (body.project.code is not None and body.project.code != project.code) or (
+            body.project.name is not None and body.project.name != project.name
+        ):
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "项目编码与项目名称只能在主数据管理模块中更改，项目管理模块仅可读取",
+            )
+
+    project_before = {
+        "owner_id": project.owner_id,
+        "product_type": project.product_type,
+        "current_stage": project.current_stage,
+        "target_stage": project.target_stage,
+        "planned_start": project.planned_start.isoformat(),
+        "planned_end": project.planned_end.isoformat(),
+        "pm_notes": project.pm_notes,
+        "template_id": project.template_id,
+        "template_version": project.template_version,
+    }
+    project_patch: dict = {}
+    if body.project is not None:
+        provided = body.project.model_fields_set
+        if (
+            "owner_id" in provided
+            and body.project.owner_id
+            and body.project.owner_id != project.owner_id
+        ):
+            next_owner = db.get(User, body.project.owner_id)
+            if next_owner is None or not next_owner.is_active:
+                raise _invalid("所选项目负责人不存在或已停用")
+            project_patch["owner_id"] = body.project.owner_id
+        for field_name in ("product_type", "current_stage", "target_stage"):
+            val = getattr(body.project, field_name)
+            if field_name in provided and val is not None and val != getattr(project, field_name):
+                project_patch[field_name] = val
+        if "pm_notes" in provided:
+            cleaned_notes = (body.project.pm_notes or "").strip() or None
+            if cleaned_notes != project.pm_notes:
+                project_patch["pm_notes"] = cleaned_notes
+        if "planned_start" in provided or "planned_end" in provided:
+            next_start = body.project.planned_start or project.planned_start
+            next_end = body.project.planned_end or project.planned_end
+            if next_end < next_start:
+                raise _invalid("计划结束不能早于计划开始")
+            if (next_start, next_end) != (project.planned_start, project.planned_end):
+                project_patch["planned_start"] = next_start
+                project_patch["planned_end"] = next_end
+        if "template_id" in provided:
+            valid_tid = (
+                body.project.template_id
+                if (body.project.template_id and db.get(Template, body.project.template_id))
+                else None
+            )
+            valid_tver = body.project.template_version if valid_tid else None
+            if (valid_tid, valid_tver) != (project.template_id, project.template_version):
+                project_patch["template_id"] = valid_tid
+                project_patch["template_version"] = valid_tver
+
+    project_updated = bool(project_patch)
+    if project_updated and actor.role not in ("admin", "cmc_lead") and project.owner_id != actor.id:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "只有项目负责人或系统管理员 / CMC 负责人可以修改项目补充信息",
+        )
+
+    # 负责人：新建或改了负责人时必须是启用账号且在项目团队中（含本次改派的新项目负责人）；沿用原负责人不受影响
     owner_ids = {task.owner_id for _, task in payload_tasks}
     users = {u.id: u for u in db.query(User).filter(User.id.in_(owner_ids)).all()}
-    team = team_ids(db, project)
+    team = set(team_ids(db, project))
+    if "owner_id" in project_patch:
+        team.add(project_patch["owner_id"])
     for _, task in payload_tasks:
         user = users.get(task.owner_id)
         unchanged = task.id is not None and task_by_id[task.id].owner_id == task.owner_id
@@ -287,31 +385,11 @@ def apply_structure(db: Session, project: Project, body: StructureSaveIn, actor:
         )
     removed_subs = [s for s in subs if s.id not in seen_subs]
 
-    # 项目本身（Lv1）：编号与名称，权限与「修改项目信息」一致（系统管理员 / CMC 负责人 / 项目负责人）
-    project_before = {"code": project.code, "name": project.name}
-    project_updated = bool(body.project) and (body.project.code, body.project.name) != (
-        project.code,
-        project.name,
-    )
-    if project_updated:
-        if actor.role not in ("admin", "cmc_lead") and project.owner_id != actor.id:
-            raise HTTPException(
-                status.HTTP_403_FORBIDDEN,
-                "只有项目负责人或系统管理员 / CMC 负责人可以修改项目编号和名称",
-            )
-        taken = (
-            db.query(Project.id)
-            .filter(Project.code == body.project.code, Project.id != project.id)
-            .first()
-        )
-        if taken:
-            raise HTTPException(
-                status.HTTP_409_CONFLICT, f"项目编号 {body.project.code} 已存在，请换一个编号"
-            )
-
     # —— 写入 —— #
     if project_updated:
-        project.code, project.name = body.project.code, body.project.name
+        for k, v in project_patch.items():
+            setattr(project, k, v)
+        project.revision += 1
     # 子项目顺序：已有子项目的相对顺序没变、新子项目都排在末尾时，保留原排序号（新的接在最大值之后），
     # 否则按提交顺序重新编号。原样保存不能改动排序号，否则会让他人正在编辑的版本无谓失效。
     existing_order = [sub.id for sub in body.sub_projects if sub.id is not None]
@@ -522,6 +600,9 @@ def apply_structure(db: Session, project: Project, body: StructureSaveIn, actor:
         else:
             db.get(Project, project.id).progress = 0
 
+    if project_updated or created_tasks:
+        include_assignees(db, project)
+
     finance_updated = False
     if body.finance is not None:
         _, finance_updated = update_finance(db, project.id, body.finance, actor)
@@ -554,7 +635,7 @@ def apply_structure(db: Session, project: Project, body: StructureSaveIn, actor:
                     **(
                         {
                             "project_before": project_before,
-                            "project_after": body.project.model_dump(),
+                            "project_after": jsonable_encoder(project_patch),
                         }
                         if project_updated
                         else {}

@@ -44,6 +44,27 @@ export interface User {
   avatarColor: string
 }
 
+export interface MDMProjectInfo {
+  projectCode?: string
+  projectName?: string
+  projectNameEn?: string | null
+  projectType?: string | null
+  projectPhase?: string | null
+  projectCategory?: string | null
+  projectNature?: string | null
+  owningFunction?: string | null
+  department?: string | null
+  programName?: string | null
+  objective?: string | null
+  plannedStartDate?: string | null
+  plannedEndDate?: string | null
+  description?: string | null
+  notes?: string | null
+  status?: string | null
+  version?: number | null
+  syncedAt?: string | null
+}
+
 export interface Project {
   revision?: number
   id: string
@@ -62,6 +83,8 @@ export interface Project {
   templateVersion: string | null
   progressMethod?: 'equal' | 'effort' | 'custom'
   description?: string
+  pmNotes?: string | null
+  mdmInfo?: MDMProjectInfo | null
   progress: number
 }
 

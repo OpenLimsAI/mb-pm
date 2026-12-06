@@ -3,7 +3,7 @@
   "policy": "ratchet",
   "description": "Frozen legacy boundary debt for mb-pm. CI blocks any new violation not listed here; prune entries as modules are decoupled.",
   "summary_by_rule": {
-    "be-cross-orm-read": 91,
+    "be-cross-orm-read": 90,
     "fe-cross-feature": 24,
     "fe-non-pm-imports-pm": 3
   },
@@ -16,7 +16,6 @@
     "be-cross-orm-read|api/v1/pm_views.py|pm->iam_portal|User",
     "be-cross-orm-read|api/v1/project_ai_work.py|pm_ai->pm|Project",
     "be-cross-orm-read|api/v1/project_ai_work.py|pm_ai->pm|Task",
-    "be-cross-orm-read|api/v1/projects.py|pm->mdm_bridge|MDMProjectReceipt",
     "be-cross-orm-read|api/v1/task_collaboration.py|pm->iam_portal|User",
     "be-cross-orm-read|services/agent_actions.py|pm_ai->iam_portal|User",
     "be-cross-orm-read|services/agent_actions.py|pm_ai->pm|Project",
