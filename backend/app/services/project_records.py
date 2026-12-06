@@ -58,8 +58,9 @@ def create_mdm_project(db: Session, *, project_id: str, **fields) -> Project:
 def _default_dates(start: date | None, end: date | None) -> tuple[date, date]:
     today = date.today()
     s = start or today
-    e = end if (end is not None and end >= s) else max(s, today) + timedelta(days=365)
-    return s, e
+    if end is not None and end >= s:
+        return s, end
+    return s, max(s, today) + timedelta(days=365)
 
 
 def _recode_prefixed_tasks(db: Session, project_id: str, old_code: str, new_code: str) -> None:
@@ -72,7 +73,7 @@ def _recode_prefixed_tasks(db: Session, project_id: str, old_code: str, new_code
     tasks = list(db.scalars(select(Task).where(Task.sub_project_id.in_(sub_ids))))
     for task in tasks:
         if task.code.startswith(prefix):
-            recoded = new_code + task.code[len(old_code) :]
+            recoded = f"{new_code}-{task.code.removeprefix(prefix)}"
             if len(recoded) <= 50:
                 task.code = recoded
 
@@ -101,7 +102,8 @@ def upsert_mdm_synced_project(
     end_raw = mdm_snapshot.get("planned_end_date")
     mdm_start = date.fromisoformat(start_raw) if start_raw else None
     mdm_end = date.fromisoformat(end_raw) if end_raw else None
-    pm_status = "已归档" if deleted else MDM_STATUS_TO_PM.get(mdm_snapshot.get("status", ""), "活跃")
+    raw_status = mdm_snapshot.get("status", "")
+    pm_status = "已归档" if deleted else MDM_STATUS_TO_PM.get(raw_status, "活跃")
 
     if project is None:
         conflict = get_project_by_code(db, code)

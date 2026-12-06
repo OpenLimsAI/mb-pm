@@ -85,14 +85,18 @@ def owners(user: Annotated[User, Depends(creator)], db: Annotated[Session, Depen
     }
 
 
+async def _raw_body(request: Request) -> bytes:
+    return await request.body()
+
+
 @router.post("/projects")
-async def create_or_sync(
+def create_or_sync(
     request: Request,
     response: Response,
+    raw_bytes: Annotated[bytes, Depends(_raw_body)],
     db: Annotated[Session, Depends(get_db)],
 ):
     authorization = request.headers.get("authorization", "")
-    raw_bytes = await request.body()
     raw_text = raw_bytes.decode("utf-8", errors="replace")
     if authorization.startswith("Bearer mdm-sync."):
         verify_mdm_sync_token(authorization[7:].strip(), raw_text)

@@ -147,9 +147,10 @@ def resolve_sync_owner(
             if user is not None and user.is_active:
                 return user
     if username:
+        lowered = username.strip().lower()
         user = (
             db.query(User)
-            .filter(func.lower(User.username) == username.strip().lower(), User.is_active.is_(True))
+            .filter(func.lower(User.username) == lowered, User.is_active.is_(True))
             .first()
         )
         if user is not None:
@@ -168,7 +169,9 @@ def resolve_sync_owner(
 
 def get_active_member(db: Session, user_id: str) -> User | None:
     user = db.get(User, user_id)
-    return user if (user is not None and user.is_active) else None
+    if user is not None and user.is_active:
+        return user
+    return None
 
 
 def sync_verifier_user(db: Session) -> User:
