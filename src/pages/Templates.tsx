@@ -64,7 +64,7 @@ export default function Templates() {
           <h1 className="text-2xl font-semibold text-ink-900">研发流程模板</h1>
           <p className="text-sm text-ink-500 mt-1">
             标准化封装一条药物研发流程的全部项目信息 —— 三级 WBS、默认工期/工时、依赖、里程碑、关键路径，
-            含 CTD 章节 / 监管依据 / 成本预算。创建项目时一键实例化为完整任务树。
+            含 CTD 章节 / 监管依据 / 成本预算。在项目「修改项目」中可一键套用为完整任务树。
           </p>
         </div>
         {canManage && (
@@ -176,14 +176,14 @@ export default function Templates() {
         </div>
       )}
 
-      {/* CTA：用模板创建项目 */}
+      {/* CTA：前往项目列表修改项目并套用模板 */}
       <Card className="mt-4 bg-gradient-to-r from-brand-50 to-transparent border-brand-200">
         <CardBody className="flex items-center justify-between gap-4">
           <div className="text-sm text-ink-700">
-            选定流程模板后，可在「项目」模块一键实例化为完整三级任务树并纳入组合管理。
+            项目在主数据管理中创建并自动同步后，进入项目的「修改项目」即可选择流程模板一键生成三级任务树。
           </div>
-          <Button variant="primary" icon={<ArrowRight className="w-4 h-4" />} onClick={() => navigate('/projects/new')}>
-            用模板创建项目
+          <Button variant="primary" icon={<ArrowRight className="w-4 h-4" />} onClick={() => navigate('/projects')}>
+            前往项目列表
           </Button>
         </CardBody>
       </Card>

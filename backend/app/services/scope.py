@@ -40,19 +40,21 @@ def _own_task_clause(user: User):
 
 def visible_project_ids_for(user: User, db: Session) -> set[str]:
     """返回当前用户能看见的所有 project.id 的集合。"""
+    active_projects = select(Project.id).where(Project.mdm_deleted.is_(False))
     if is_full_access(user):
-        return set(db.execute(select(Project.id)).scalars().all())
+        return set(db.execute(active_projects).scalars().all())
 
     if user.role == "project_lead":
         ids = set(
             db.execute(
                 select(Project.id).where(
+                    Project.mdm_deleted.is_(False),
                     or_(
                         Project.owner_id == user.id,
                         Project.id.in_(
                             select(ProjectMember.project_id).where(ProjectMember.user_id == user.id)
                         ),
-                    )
+                    ),
                 )
             )
             .scalars()
@@ -86,7 +88,15 @@ def visible_project_ids_for(user: User, db: Session) -> set[str]:
         )
         member_pids |= cross_pids
 
-    return member_pids
+    if not member_pids:
+        return set()
+    return set(
+        db.execute(
+            select(Project.id).where(Project.id.in_(member_pids), Project.mdm_deleted.is_(False))
+        )
+        .scalars()
+        .all()
+    )
 
 
 def visible_task_ids_for(user: User, db: Session) -> set[str]:

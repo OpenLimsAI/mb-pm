@@ -4,7 +4,7 @@
 // 这些 DTO 大部分能直接复用 src/types.ts 的业务类型，但显式列出便于演化。
 
 import type {
-  Health, Priority, ProductType, ProjectStatus, Role, Stage, TaskStatus,
+  Health, MDMProjectInfo, Priority, ProductType, ProjectStatus, Role, Stage, TaskStatus,
 } from '../types'
 
 // ============= 分页 =============
@@ -56,6 +56,8 @@ export interface ProjectDTO {
   templateId: string | null
   templateVersion: string | null
   description: string | null
+  pmNotes?: string | null
+  mdmInfo?: MDMProjectInfo | null
 }
 
 export interface ProjectCreateRequest {
@@ -76,7 +78,10 @@ export interface ProjectCreateRequest {
   description?: string | null
 }
 
-export type ProjectUpdateRequest = Partial<Omit<ProjectCreateRequest, 'code' | 'productType'>> & { expectedRevision?: number }
+export type ProjectUpdateRequest = Partial<Omit<ProjectCreateRequest, 'code'>> & {
+  expectedRevision?: number
+  pmNotes?: string | null
+}
 
 // ============= SubProject =============
 

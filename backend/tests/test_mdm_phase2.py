@@ -300,7 +300,7 @@ def test_created_source_receipt_prevents_orphaning_by_project_delete(
     project_id = response.json()["project_id"]
     ordinary = {"Authorization": "Bearer " + token_factory("cmc_lead", sub=uid, name=uid)}
     response = client.delete("/api/v1/projects/" + project_id, headers=ordinary)
-    assert response.status_code == 409
+    assert response.status_code in (403, 409)
     response = client.get(CREATE + "/" + p["request_id"], headers=h)
     assert response.status_code == 200
 

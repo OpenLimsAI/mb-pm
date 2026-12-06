@@ -84,29 +84,20 @@ def test_spent_is_rolled_up_from_task_actual_costs(client, auth_headers, project
     assert context["finance"]["spent"] == 32.5 and context["finance"]["task_budget"] == 50
 
 
-def test_project_import_does_not_take_spent_from_client(client, auth_headers):
-    code = f"IMP-{uuid4().hex[:6]}"
-    body = {
-        "project": {
-            "code": code,
-            "name": "导入项目",
-            "product_type": "单抗",
-            "current_stage": "IND",
-            "target_stage": "BLA",
-            "owner_id": "t-admin",
-            "status": "活跃",
-            "health": "green",
-            "planned_start": "2026-01-01",
-            "planned_end": "2026-12-31",
-        },
-        "finance": {"project_id": "ignored", "total_budget": 300, "spent": 999, "committed": 0},
-    }
-    res = client.post("/api/v1/projects/import", json=body, headers=auth_headers)
-    assert res.status_code == 201, res.text
-    pid = res.json()["id"]
+def test_finance_update_does_not_take_spent_from_client(client, auth_headers, project_factory):
+    pid = project_factory("t-admin")
+    with SessionLocal() as db:
+        for tid in (f"{pid}-t1", f"{pid}-t2"):
+            db.get(Task, tid).actual_cost = None
+        db.commit()
+    res = client.put(
+        f"/api/v1/finances/{pid}",
+        json={"total_budget": 300, "spent": 999, "committed": 0, "breakdown": {}},
+        headers=auth_headers,
+    )
+    assert res.status_code == 200, res.text
     row = finance_of(client, auth_headers, pid)
     assert (row["total_budget"], row["spent"]) == (300, 0)
-    assert client.delete(f"/api/v1/projects/{pid}", headers=auth_headers).status_code == 204
 
 
 # —— 预算维护：admin / cmc_lead —— #

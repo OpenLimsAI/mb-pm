@@ -119,19 +119,25 @@ def _import_payload():
     }
 
 
-def test_import_project_with_long_composite_ids(client, auth_headers):
-    """整包导入带超长组合 ID 的项目应成功并持久化全部层级。
-
-    在 PostgreSQL 上，这正是 issue #4 的真实复现（修复前返回 500）。
-    """
+def test_persist_project_with_long_composite_ids(client, auth_headers):
+    """带超长组合 ID 的项目与三级任务依赖在 PostgreSQL VARCHAR(64) 下可完整持久化与读取。"""
     payload = _import_payload()
-
-    resp = client.post("/api/v1/projects/import", json=payload, headers=auth_headers)
-    assert resp.status_code == 201, resp.text
-
     project_id = payload["project"]["id"]
     db = SessionLocal()
     try:
+        db.add(Project(**payload["project"]))
+        db.flush()
+        for sp in payload["sub_projects"]:
+            db.add(SubProject(**sp))
+        db.flush()
+        for tk in payload["tasks"]:
+            db.add(Task(**tk))
+        db.flush()
+        for dep in payload["dependencies"]:
+            db.add(TaskDependency(**dep))
+        db.commit()
+
+        assert client.get(f"/api/v1/projects/{project_id}", headers=auth_headers).status_code == 200
         assert db.get(Project, project_id) is not None
         assert db.get(SubProject, payload["sub_projects"][0]["id"]) is not None
         assert (
@@ -141,4 +147,9 @@ def test_import_project_with_long_composite_ids(client, auth_headers):
             db.query(TaskDependency).filter_by(id=f"{project_id}-dep-1").one_or_none() is not None
         )
     finally:
+        db.query(TaskDependency).filter_by(id=f"{project_id}-dep-1").delete(synchronize_session=False)
+        db.query(Task).filter_by(sub_project_id=payload["sub_projects"][0]["id"]).delete(synchronize_session=False)
+        db.query(SubProject).filter_by(project_id=project_id).delete(synchronize_session=False)
+        db.query(Project).filter_by(id=project_id).delete(synchronize_session=False)
+        db.commit()
         db.close()

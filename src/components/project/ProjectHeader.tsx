@@ -1,57 +1,73 @@
-import { ArrowLeft, Calendar, FileText, PencilLine, User } from 'lucide-react'
-import { Link, useNavigate } from 'react-router-dom'
+import { ArrowLeft, Calendar, ExternalLink, FileText, Lock, PencilLine, User } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import type { Project } from '../../types'
 import { Button, Card, HealthTag, Tag, Avatar } from '../ui'
 import { findUser, getProjectSpan, templates as allTemplates } from '../../mock'
 import { getProjectSummary } from '../../lib/analytics'
+import { MDM_STATUS_LABELS, labelOrRaw } from '../../lib/mdmLabels'
 import { cn } from '../../lib/cn'
-import { DeleteProjectButton } from './DeleteProjectButton'
 
 export function ProjectHeader({ project, onEdit, editDisabledReason }: {
   project: Project
-  /** 「编辑项目」入口（有 project.edit 权限且不在编辑中时传入） */
+  /** 「修改项目」入口（有 project.edit 权限且不在修改中时传入） */
   onEdit?: () => void
   editDisabledReason?: string
 }) {
-  const navigate = useNavigate()
   const owner = findUser(project.ownerId)
   const summary = getProjectSummary(project)
   const template = allTemplates.find((t) => t.id === project.templateId)
+  const mdmStatus = project.mdmInfo?.status ? labelOrRaw(MDM_STATUS_LABELS, project.mdmInfo.status) : null
 
   return (
     <Card className="p-5">
-      {/* 返回 + 编辑项目（结构与预算）+ 删除（仅系统管理员 / 项目负责人可见） */}
+      {/* 返回 + 前往主数据查看 + 修改项目（补充执行信息、预算与计划结构；主数据登记字段只读） */}
       <div className="flex items-center justify-between gap-3 mb-3">
         <Link to="/projects" className="inline-flex items-center gap-1 text-xs text-ink-500 hover:text-ink-900">
           <ArrowLeft className="w-3 h-3" /> 返回项目列表
         </Link>
         <div className="flex items-center gap-2">
+          <Link
+            to="/launch/mdm"
+            className="inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded border border-ink-200 text-ink-600 hover:text-ink-900 hover:border-ink-300"
+            title="主数据登记字段仅可在主数据管理模块中更改"
+          >
+            <Lock className="w-3 h-3" /> 主数据详情 <ExternalLink className="w-3 h-3" />
+          </Link>
           {onEdit && (
             <Button
               size="sm"
               icon={<PencilLine className="w-3.5 h-3.5" />}
               disabled={!!editDisabledReason}
-              title={editDisabledReason ?? '修改项目编号 / 名称、预算、子项目、任务和前置依赖'}
+              title={editDisabledReason ?? '补充负责人、产品类型、执行阶段、预算、子项目、任务和前置依赖（主数据字段只读）'}
               onClick={onEdit}
             >
-              编辑项目
+              修改项目
             </Button>
           )}
-          <DeleteProjectButton project={project} onDeleted={() => navigate('/projects', { replace: true })} />
         </div>
       </div>
 
       <div className="flex items-start gap-6">
         {/* 主体信息 */}
         <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 mb-1">
+          <div className="flex items-center gap-2 mb-1 flex-wrap">
             <span className="text-xs font-mono text-ink-500">{project.code}</span>
             <HealthTag health={project.health} />
             <Tag tone={project.status === '活跃' ? 'green' : 'gray'}>{project.status}</Tag>
+            {mdmStatus && (
+              <Tag tone="blue" className="gap-1">
+                <Lock className="w-2.5 h-2.5" /> 主数据 · {mdmStatus}
+              </Tag>
+            )}
           </div>
           <h1 className="text-2xl font-semibold text-ink-900 mb-2">{project.name}</h1>
           {project.description && (
-            <p className="text-sm text-ink-700 mb-3">{project.description}</p>
+            <p className="text-sm text-ink-700 mb-2">{project.description}</p>
+          )}
+          {project.pmNotes && (
+            <p className="text-xs text-ink-600 bg-ink-50 border border-ink-200/70 rounded px-2.5 py-1.5 mb-3">
+              执行补充：{project.pmNotes}
+            </p>
           )}
 
           <div className="flex flex-wrap items-center gap-2 mb-3">

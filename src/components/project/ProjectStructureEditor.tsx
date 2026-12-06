@@ -1,18 +1,18 @@
-// 项目「编辑项目」页（页首「编辑项目」进入，权限 project.edit）：
-// · 项目预算：预算卡内直接编辑，与项目信息和结构一起提交；
-// · 项目结构：与模板结构编辑同一套界面和用法（共用 structure/StructureEditorKit），
-//   增删改子项目、任务 / 里程碑、前置依赖，先记在草稿里，点「保存修改」一次性提交（后端一个事务）。
-//
-// 只改结构；状态、进度、实际日期与实际花费仍在任务详情或「表格录入」里填写。
-// 已开始或已录实际花费的任务不能删除；改日期不自动顺延后续任务，与前置冲突时行内提示。
+// 项目「修改项目」页（列表页或详情页顶栏「修改项目」进入，权限 project.edit）：
+// · 主数据登记信息（只读）：项目编码、项目名称、类型、性质、主责部门、主数据描述等，仅可在主数据管理模块中更改；
+// · 项目管理补充信息（可修改）：负责人、研发产品类型、当前/目标阶段、初始计划起止（无任务时）、执行补充说明；
+// · 项目预算：预算卡内直接编辑，与补充信息和结构一起提交；
+// · 项目结构：支持一键套用研发模板、复制已有项目计划结构，或手动增删改子项目、任务 / 里程碑、前置依赖，点「保存修改」一次性提交。
 
 import { Fragment, useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, Info, Loader2, PencilLine, Plus, RotateCcw } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { AlertTriangle, Copy, ExternalLink, Info, Loader2, Lock, PencilLine, Plus, RotateCcw, Sparkles } from 'lucide-react'
 import axios from 'axios'
-import type { Project, User } from '../../types'
+import type { ProductType, Project, Stage, User } from '../../types'
 import { Button, Card, CardBody, EmptyState, StatusTag } from '../ui'
-import { TODAY, projects, users } from '../../mock'
+import { TODAY, productTypes, projects, stages, users } from '../../mock'
 import { useAuth } from '../../store/auth'
+import { useTemplatesStore } from '../../store/templates'
 import { getStructure, saveStructure, type StructureSaveResult } from '../../api/structure'
 import { refreshAllData } from '../../data/bootstrap'
 import { useDataStore } from '../../store/data'
@@ -24,8 +24,11 @@ import { cn } from '../../lib/cn'
 import { ProjectBudgetCard } from './ProjectBudgetCard'
 import { financeDraftState, toFinanceDraft, type FinanceDraft } from '../../lib/financeDraft'
 import { ADD_TO_TEAM_HINT, teamIds } from '../../lib/projectTeam'
+import {
+  MDM_CATEGORY_LABELS, MDM_FUNCTION_LABELS, MDM_NATURE_LABELS,
+  MDM_PHASE_LABELS, MDM_STATUS_LABELS, MDM_TYPE_LABELS, labelOrRaw,
+} from '../../lib/mdmLabels'
 
-// 新建：index 为插入位置；after 为「在两个任务之间插入」时的上一个任务（开始日期默认接在它之后，不带前置）
 type EditorState =
   | { mode: 'create'; subKey: string; index?: number; after?: S.DraftTask }
   | { mode: 'edit'; subKey: string; task: S.DraftTask }
@@ -43,9 +46,10 @@ function errorText(error: unknown): { status?: number; text: string } {
   return { text: '操作失败，请稍后重试。' }
 }
 
-/** 保存成功后的提示，如「项目修改已保存：新增 2 个任务、删除 1 个任务。」 */
 function savedMessage(r: StructureSaveResult): string {
   const parts = [
+    r.projectUpdated && '补充了项目执行信息',
+    r.financeUpdated && '修改了项目预算',
     r.createdSubProjects && `新增 ${r.createdSubProjects} 个子项目`,
     r.deletedSubProjects && `删除 ${r.deletedSubProjects} 个子项目`,
     r.createdTasks && `新增 ${r.createdTasks} 个任务`,
@@ -53,15 +57,12 @@ function savedMessage(r: StructureSaveResult): string {
     r.deletedTasks && `删除 ${r.deletedTasks} 个任务`,
     (r.addedDependencies || r.removedDependencies) && `依赖 +${r.addedDependencies} / −${r.removedDependencies}`,
     r.reordered && '调整了顺序',
-    r.projectUpdated && '修改了项目编号 / 名称',
-    r.financeUpdated && '修改了项目预算',
   ].filter(Boolean)
   return parts.length ? `项目修改已保存：${parts.join('、')}。` : '项目修改已保存。'
 }
 
-const DISCARD = '放弃未保存的项目和预算修改？'
+const DISCARD = '放弃未保存的项目补充与计划修改？'
 
-/** onExit(message)：保存成功时带提示文字；取消 / 返回时为空。 */
 export function ProjectStructureEditor({ project, onExit }: { project: Project; onExit: (message?: string) => void }) {
   const online = useDataStore((s) => s.mode) === 'api'
   const [initial, setInitial] = useState<S.ProjectDraft | null>(null)
@@ -72,12 +73,9 @@ export function ProjectStructureEditor({ project, onExit }: { project: Project; 
   const [loadError, setLoadError] = useState('')
   const [reload, setReload] = useState(0)
   const [editor, setEditor] = useState<EditorState | null>(null)
-  // 正在添加子项目：插入位置（null = 未在添加）
   const [addingSubAt, setAddingSubAt] = useState<number | null>(null)
   const currentUser = useAuth((s) => s.currentUser)
-  // 项目编号 / 名称：权限与「修改项目信息」一致
   const canEditInfo = currentUser?.role === 'admin' || currentUser?.role === 'cmc_lead' || currentUser?.id === project.ownerId
-  const takenCodes = useMemo(() => new Set(projects.filter((p) => p.id !== project.id).map((p) => p.code)), [project.id])
   const [summary, setSummary] = useState('')
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
@@ -108,7 +106,6 @@ export function ProjectStructureEditor({ project, onExit }: { project: Project; 
   const financeState = financeDraft ? financeDraftState(financeDraft) : null
   const dirty = financeDirty || (!!draft && !!initial && !S.sameStructure(draft, initial))
 
-  // 有未保存修改时：刷新 / 关闭页面、点侧边栏等站内链接前先确认（BrowserRouter 不支持 useBlocker）
   useEffect(() => {
     if (!dirty) return
     const warn = (event: BeforeUnloadEvent) => event.preventDefault()
@@ -141,7 +138,7 @@ export function ProjectStructureEditor({ project, onExit }: { project: Project; 
   const save = async () => {
     if (!draft || saving) return
     if (financeDirty && financeState?.invalid) { setSaveError('请检查预算：金额须在 0–99,999,999 万元之间，财年最多 20 字，备注最多 200 字，且不能包含控制字符。'); return }
-    const problem = S.draftProblem(draft) ?? (takenCodes.has(draft.project.code.trim()) ? '项目编号已存在，请换一个' : null)
+    const problem = S.draftProblem(draft)
     if (problem) { setSaveError(problem); return }
     setSaving(true)
     setSaveError('')
@@ -155,7 +152,6 @@ export function ProjectStructureEditor({ project, onExit }: { project: Project; 
       setSaving(false)
       return
     }
-    // 已保存成功；页面数据刷新失败不能再报「保存失败」（否则重试会撞上版本冲突）
     try {
       await refreshAllData()
     } catch {
@@ -168,8 +164,8 @@ export function ProjectStructureEditor({ project, onExit }: { project: Project; 
     return (
       <Card>
         <EmptyState
-          title="离线演示模式不支持修改项目结构"
-          description="连接后端并使用 IAM 登录后，可在「编辑项目」中修改预算与项目结构。"
+          title="离线演示模式不支持修改项目"
+          description="连接后端并使用 IAM 登录后，可在「修改项目」中补充项目执行信息、预算与计划结构。"
           action={<Button onClick={() => onExit()}>返回</Button>}
         />
       </Card>
@@ -180,7 +176,7 @@ export function ProjectStructureEditor({ project, onExit }: { project: Project; 
       <Card>
         <CardBody className="flex items-center gap-3 text-sm">
           <AlertTriangle className="w-4 h-4 text-red-600" />
-          <span className="text-red-700 flex-1">读取项目结构失败：{loadError}</span>
+          <span className="text-red-700 flex-1">读取项目信息失败：{loadError}</span>
           <Button size="sm" onClick={() => setReload((v) => v + 1)}>重试</Button>
           <Button size="sm" variant="ghost" onClick={() => onExit()}>返回</Button>
         </CardBody>
@@ -188,7 +184,7 @@ export function ProjectStructureEditor({ project, onExit }: { project: Project; 
     )
   }
   if (!draft || !financeDraft) {
-    return <div className="py-12 text-center text-sm text-ink-500 flex items-center justify-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />正在读取项目结构…</div>
+    return <div className="py-12 text-center text-sm text-ink-500 flex items-center justify-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />正在读取项目信息…</div>
   }
 
   const counts = S.counts(draft)
@@ -200,10 +196,10 @@ export function ProjectStructureEditor({ project, onExit }: { project: Project; 
       <div className="flex items-start justify-between gap-4 mb-4">
         <div>
           <h2 className="text-xl font-semibold text-ink-900 flex items-center gap-2">
-            <PencilLine className="w-5 h-5 text-brand-600" /> 编辑项目
+            <PencilLine className="w-5 h-5 text-brand-600" /> 修改项目
           </h2>
           <p className="text-sm text-ink-500 mt-1">
-            预算、项目信息与结构的修改先保存在草稿里，点「保存修改」后一次性生效。状态、进度、实际日期与实际花费请在任务详情或「表格录入」中填写。
+            主数据登记信息（如项目编码、项目名称）仅可在主数据管理模块修改；下方可补充负责人、产品类型、执行阶段、预算与三级 WBS 计划，点「保存修改」一次性生效。
           </p>
         </div>
         <StructureCounts {...counts} />
@@ -212,12 +208,21 @@ export function ProjectStructureEditor({ project, onExit }: { project: Project; 
       {stale && (
         <div role="alert" className="mb-3 p-3 rounded-lg bg-amber-50 text-amber-800 text-sm flex items-center gap-3">
           <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span className="flex-1">编辑期间有人修改了这个项目的结构或预算，本次修改未保存。重新载入会放弃本次修改。</span>
+          <span className="flex-1">修改期间有人更新了这个项目的结构或预算，本次修改未保存。重新载入会放弃本次修改。</span>
           <Button size="sm" icon={<RotateCcw className="w-3.5 h-3.5" />} onClick={() => setReload((v) => v + 1)}>重新载入</Button>
         </div>
       )}
 
       <div className="space-y-3">
+        <MDMReadOnlyCard draft={draft} />
+
+        <PMSupplementCard
+          draft={draft}
+          canEdit={canEditInfo}
+          disabled={saving}
+          onChange={(patch) => { setDraft((d) => (d ? S.updateProjectInfo(d, patch) : d)); setSaveError('') }}
+        />
+
         <ProjectBudgetCard project={project} editor={{
           draft: financeDraft,
           onChange: (value) => { setFinanceDraft(value); setSaveError('') },
@@ -231,22 +236,19 @@ export function ProjectStructureEditor({ project, onExit }: { project: Project; 
           showRequiredError: financeDirty,
         }} />
 
-        <ProjectInfoRow
-          draft={draft}
-          canEdit={canEditInfo}
-          takenCodes={takenCodes}
-          onChange={(patch) => setDraft((d) => (d ? S.updateProjectInfo(d, patch) : d))}
-          onRecode={(v) => setDraft((d) => (d ? S.setRecodeTasks(d, v) : d))}
-        />
-
         {draft.subs.length === 0 && addingSubAt === null && (
-          <Card>
-            <EmptyState
-              title="还没有子项目"
-              description="项目由「子项目（Lv2）→ 任务（Lv3）」组成。先添加一个子项目，再往里加任务。"
-              action={<Button variant="primary" icon={<Plus className="w-4 h-4" />} onClick={() => setAddingSubAt(0)}>添加子项目</Button>}
-            />
-          </Card>
+          <BlankPlanInitializer
+            currentProjectId={project.id}
+            draft={draft}
+            onApply={({ nextDraft, suggestedBudget }) => {
+              setDraft(nextDraft)
+              if (Number(financeDraft.totalBudget) === 0 && suggestedBudget > 0) {
+                setFinanceDraft((f) => (f ? { ...f, totalBudget: String(suggestedBudget) } : f))
+              }
+              setSaveError('')
+            }}
+            onAddManualSub={() => setAddingSubAt(0)}
+          />
         )}
 
         {draft.subs.map((sub, si) => (
@@ -329,7 +331,9 @@ export function ProjectStructureEditor({ project, onExit }: { project: Project; 
           onSubmit={(input) => {
             setDraft((d) => {
               if (!d) return d
-              return editor.mode === 'create' ? S.addTask(d, editor.subKey, input, editor.index) : S.updateTask(d, editor.task.key, input)
+              return editor.mode === 'edit'
+                ? S.updateTask(d, editor.task.key, input)
+                : S.addTask(d, editor.subKey, input, editor.index)
             })
             setEditor(null)
           }}
@@ -339,14 +343,11 @@ export function ProjectStructureEditor({ project, onExit }: { project: Project; 
   )
 }
 
-// ============= 任务表单（与模板的任务抽屉同一外观） =============
-
-// 负责人只能选项目团队中的在职用户；沿用的原负责人（如已停用）照常显示
-function ownerOptions(project: Project, currentOwnerId?: string): User[] {
-  const team = teamIds(project)
-  return users
-    .filter((u) => (u.isActive && team.has(u.id)) || u.id === currentOwnerId)
-    .sort((a, b) => a.displayName.localeCompare(b.displayName, 'zh'))
+/** 仅允许项目团队成员（含本次改派的新项目负责人）作为任务负责人；已有任务若原负责人已被移出团队或停用，编辑时仍保留该选项。 */
+function ownerOptions(project: Project, draftOwnerId: string, currentOwnerId?: string): User[] {
+  const allowed = teamIds(project)
+  if (draftOwnerId) allowed.add(draftOwnerId)
+  return users.filter((u) => (u.isActive && allowed.has(u.id)) || u.id === currentOwnerId)
 }
 
 function ProjectTaskDrawer({ draft, state, project, onClose, onSubmit }: {
@@ -358,7 +359,6 @@ function ProjectTaskDrawer({ draft, state, project, onClose, onSubmit }: {
 }) {
   const editing = state.mode === 'edit' ? state.task : null
   const today = TODAY.toISOString().slice(0, 10)
-  // 在两个任务之间插入：开始日期默认接在上一个任务结束之后；前置依赖不预设
   const after = state.mode === 'create' ? state.after : undefined
   const defaultStart = after
     ? (after.isMilestone ? after.plannedStart : after.plannedEnd)
@@ -378,7 +378,7 @@ function ProjectTaskDrawer({ draft, state, project, onClose, onSubmit }: {
   const latest = S.latestPredecessorEnd(draft, f.predecessors)
   const conflict = latest && latest > f.plannedStart ? latest : null
   const valid = f.name.trim().length > 0 && !!f.ownerId && /^\d{4}-\d{2}-\d{2}$/.test(f.plannedStart)
-  const owners = ownerOptions(project, editing?.ownerId)
+  const owners = ownerOptions(project, draft.project.ownerId, editing?.ownerId)
   const subName = new Map(draft.subs.flatMap((s) => s.tasks.map((t) => [t.key, s.name])))
   const candidates = S.allTasks(draft)
     .filter(({ task }) => task.key !== editing?.key)
@@ -401,7 +401,6 @@ function ProjectTaskDrawer({ draft, state, project, onClose, onSubmit }: {
         ...f,
         name: f.name.trim(),
         plannedEnd: f.isMilestone ? f.plannedStart : f.plannedEnd,
-        // 新建的里程碑、或由普通任务改成里程碑时不带工时；已有里程碑的工时保持不变
         estimatedEffort: f.isMilestone && !editing?.isMilestone ? 0 : f.estimatedEffort,
       })}
       submitLabel={editing ? '保存' : '添加任务'}
@@ -482,61 +481,343 @@ function ProjectTaskDrawer({ draft, state, project, onClose, onSubmit }: {
   )
 }
 
-// ============= 项目本身（Lv1）：编号与名称 =============
+// ============= 主数据登记信息（只读） =============
 
-const INLINE_INPUT = 'text-sm bg-transparent border border-transparent hover:border-ink-300 focus:border-brand-400 focus:bg-white rounded px-1.5 py-0.5 focus:outline-none disabled:hover:border-transparent disabled:cursor-not-allowed'
-
-function ProjectInfoRow({ draft, canEdit, takenCodes, onChange, onRecode }: {
-  draft: S.ProjectDraft
-  canEdit: boolean
-  takenCodes: Set<string>
-  onChange: (patch: Partial<S.ProjectDraft['project']>) => void
-  onRecode: (v: boolean) => void
-}) {
-  const codeText = draft.project.code.trim()
-  const codeError = !codeText ? '请填写项目编号' : codeText.length > 40 ? '项目编号最多 40 个字符' : takenCodes.has(codeText) ? '项目编号已存在，请换一个' : null
-  const nameError = !draft.project.name.trim() ? '请填写项目名称' : null
-  const prefixed = S.allTasks(draft).filter(({ task }) => task.code.startsWith(`${draft.projectCode}-`)).length
-  const showRecode = S.projectCodeChanged(draft) && prefixed > 0 && !codeError
+function MDMReadOnlyCard({ draft }: { draft: S.ProjectDraft }) {
+  const mdm = draft.mdmInfo
+  const desc = mdm?.description ?? draft.description
   return (
-    <Card className="overflow-visible">
-      <div
-        className="px-3 py-2 bg-brand-50/70 flex items-center gap-2 flex-wrap"
-        title={canEdit ? undefined : '只有项目负责人或系统管理员 / CMC 负责人可以修改项目编号和名称'}
-      >
-        <span className="text-xs font-mono px-1.5 py-0.5 rounded bg-brand-100 text-brand-800 shrink-0">Lv1</span>
-        <input
-          aria-label="项目编号"
-          className={cn(INLINE_INPUT, 'font-mono w-44', codeError && 'border-red-400')}
-          value={draft.project.code}
-          disabled={!canEdit}
-          maxLength={60}
-          onChange={(e) => onChange({ code: e.target.value })}
-          placeholder="项目编号"
-        />
-        <input
-          aria-label="项目名称"
-          className={cn(INLINE_INPUT, 'font-semibold flex-1 min-w-[240px]', nameError && 'border-red-400')}
-          value={draft.project.name}
-          disabled={!canEdit}
-          maxLength={220}
-          onChange={(e) => onChange({ name: e.target.value })}
-          placeholder="项目名称"
-        />
-        {!canEdit && <span className="text-[11px] text-ink-400 shrink-0">仅项目负责人 / 管理员可改</span>}
-      </div>
-      {(codeError || nameError || showRecode) && (
-        <div className="px-3 py-1.5 text-xs flex items-center gap-4 flex-wrap border-t border-brand-100">
-          {codeError && <span className="text-red-600">{codeError}</span>}
-          {nameError && <span className="text-red-600">{nameError}</span>}
-          {showRecode && (
-            <label className="inline-flex items-center gap-1.5 text-ink-700">
-              <input type="checkbox" className="accent-brand-600" checked={draft.recodeTasks} onChange={(e) => onRecode(e.target.checked)} />
-              {prefixed} 个任务编号随之更新（{draft.projectCode}-… → {codeText}-…）
-            </label>
+    <Card className="border-ink-200 bg-ink-50/50">
+      <CardBody className="p-4 space-y-3">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-mono px-1.5 py-0.5 rounded bg-ink-200/80 text-ink-800">主数据</span>
+            <h3 className="text-sm font-semibold text-ink-900">主数据登记信息（只读）</h3>
+            <span className="inline-flex items-center gap-1 text-[11px] text-ink-500">
+              <Lock className="w-3 h-3" /> 仅可在主数据管理模块更改
+            </span>
+          </div>
+          <Link
+            to="/launch/mdm"
+            className="inline-flex items-center gap-1 text-xs text-brand-700 hover:text-brand-900"
+          >
+            前往主数据管理 <ExternalLink className="w-3 h-3" />
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+          <div>
+            <div className="text-ink-500 mb-0.5">项目编码</div>
+            <div className="font-mono font-semibold text-ink-900 text-sm" data-testid="readonly-project-code">{draft.projectCode}</div>
+          </div>
+          <div className="md:col-span-2">
+            <div className="text-ink-500 mb-0.5">项目名称</div>
+            <div className="font-semibold text-ink-900 text-sm" data-testid="readonly-project-name">
+              {draft.projectName}
+              {mdm?.projectNameEn ? <span className="ml-2 font-normal text-ink-500">({mdm.projectNameEn})</span> : null}
+            </div>
+          </div>
+
+          {mdm && (
+            <>
+              <div>
+                <div className="text-ink-500 mb-0.5">主数据状态</div>
+                <div className="text-ink-800">{labelOrRaw(MDM_STATUS_LABELS, mdm.status)}</div>
+              </div>
+              <div>
+                <div className="text-ink-500 mb-0.5">项目类型 / 阶段</div>
+                <div className="text-ink-800">{labelOrRaw(MDM_TYPE_LABELS, mdm.projectType)} · {labelOrRaw(MDM_PHASE_LABELS, mdm.projectPhase)}</div>
+              </div>
+              <div>
+                <div className="text-ink-500 mb-0.5">资产分类 / 项目性质</div>
+                <div className="text-ink-800">{labelOrRaw(MDM_CATEGORY_LABELS, mdm.projectCategory)} · {labelOrRaw(MDM_NATURE_LABELS, mdm.projectNature)}</div>
+              </div>
+              <div>
+                <div className="text-ink-500 mb-0.5">主责部门</div>
+                <div className="text-ink-800">{labelOrRaw(MDM_FUNCTION_LABELS, mdm.owningFunction)}{mdm.department ? `（${mdm.department}）` : ''}</div>
+              </div>
+              {mdm.programName && (
+                <div>
+                  <div className="text-ink-500 mb-0.5">所属项目群 (Program)</div>
+                  <div className="text-ink-800">{mdm.programName}</div>
+                </div>
+              )}
+              {(mdm.plannedStartDate || mdm.plannedEndDate) && (
+                <div>
+                  <div className="text-ink-500 mb-0.5">主数据登记周期</div>
+                  <div className="text-ink-800 tabular-nums">{mdm.plannedStartDate ?? '—'} → {mdm.plannedEndDate ?? '—'}</div>
+                </div>
+              )}
+            </>
           )}
         </div>
-      )}
+
+        {(desc || mdm?.objective || mdm?.notes) && (
+          <div className="pt-2 border-t border-ink-200/70 space-y-1 text-xs text-ink-700">
+            {mdm?.objective && <div><span className="text-ink-500">项目目标：</span>{mdm.objective}</div>}
+            {desc && <div><span className="text-ink-500">项目描述：</span>{desc}</div>}
+            {mdm?.notes && <div><span className="text-ink-500">主数据备注：</span>{mdm.notes}</div>}
+          </div>
+        )}
+      </CardBody>
+    </Card>
+  )
+}
+
+// ============= 项目管理补充信息（可修改） =============
+
+function PMSupplementCard({ draft, canEdit, disabled, onChange }: {
+  draft: S.ProjectDraft
+  canEdit: boolean
+  disabled: boolean
+  onChange: (patch: Partial<S.ProjectDraft['project']>) => void
+}) {
+  const activeUsers = useMemo(
+    () => users.filter((u) => u.isActive || u.id === draft.project.ownerId),
+    [draft.project.ownerId],
+  )
+  const hasTasks = draft.subs.some((s) => s.tasks.length > 0)
+
+  return (
+    <Card>
+      <CardBody className="p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-mono px-1.5 py-0.5 rounded bg-brand-100 text-brand-800">PM 补充</span>
+            <h3 className="text-sm font-semibold text-ink-900">项目管理补充信息</h3>
+          </div>
+          {!canEdit && <span className="text-[11px] text-ink-400">仅项目负责人或系统管理员可修改此区域</span>}
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+          <label className="block">
+            <span className="text-xs text-ink-600">PM 项目负责人 <span className="text-red-500">*</span></span>
+            <select
+              aria-label="PM 项目负责人"
+              className="input mt-1"
+              value={draft.project.ownerId}
+              disabled={!canEdit || disabled}
+              onChange={(e) => onChange({ ownerId: e.target.value })}
+            >
+              {activeUsers.map((u) => (
+                <option key={u.id} value={u.id}>{u.displayName}{u.specialtyGroup ? ` · ${u.specialtyGroup}` : ''}</option>
+              ))}
+            </select>
+          </label>
+
+          <label className="block">
+            <span className="text-xs text-ink-600">研发产品类型</span>
+            <select
+              aria-label="研发产品类型"
+              className="input mt-1"
+              value={draft.project.productType}
+              disabled={!canEdit || disabled}
+              onChange={(e) => onChange({ productType: e.target.value as ProductType })}
+            >
+              {productTypes.map((p) => <option key={p} value={p}>{p}</option>)}
+            </select>
+          </label>
+
+          <label className="block">
+            <span className="text-xs text-ink-600">当前执行阶段</span>
+            <select
+              aria-label="当前执行阶段"
+              className="input mt-1"
+              value={draft.project.currentStage}
+              disabled={!canEdit || disabled}
+              onChange={(e) => onChange({ currentStage: e.target.value as Stage })}
+            >
+              {stages.map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </label>
+
+          <label className="block">
+            <span className="text-xs text-ink-600">目标阶段</span>
+            <select
+              aria-label="目标阶段"
+              className="input mt-1"
+              value={draft.project.targetStage}
+              disabled={!canEdit || disabled}
+              onChange={(e) => onChange({ targetStage: e.target.value as Stage })}
+            >
+              {stages.map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </label>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-start">
+          {!hasTasks ? (
+            <>
+              <label className="block">
+                <span className="text-xs text-ink-600">初始计划开始日期</span>
+                <input
+                  type="date"
+                  aria-label="初始计划开始日期"
+                  className="input mt-1"
+                  value={draft.project.plannedStart}
+                  disabled={!canEdit || disabled}
+                  onChange={(e) => e.target.value && onChange({ plannedStart: e.target.value })}
+                />
+              </label>
+              <label className="block">
+                <span className="text-xs text-ink-600">初始计划结束日期</span>
+                <input
+                  type="date"
+                  aria-label="初始计划结束日期"
+                  className="input mt-1"
+                  value={draft.project.plannedEnd}
+                  disabled={!canEdit || disabled}
+                  onChange={(e) => e.target.value && onChange({ plannedEnd: e.target.value })}
+                />
+              </label>
+            </>
+          ) : (
+            <div className="md:col-span-2 text-xs text-ink-500 pt-1">
+              排期周期由下方 WBS 任务计划自动汇总，无需手工填写项目起止日期。
+            </div>
+          )}
+
+          <label className={cn('block', hasTasks ? 'md:col-span-3' : 'md:col-span-1')}>
+            <span className="text-xs text-ink-600">执行补充说明（可选）</span>
+            <textarea
+              aria-label="执行补充说明"
+              className="input mt-1 min-h-[40px] resize-y"
+              value={draft.project.pmNotes}
+              disabled={!canEdit || disabled}
+              maxLength={4000}
+              placeholder="补充研发执行重点、里程碑策略或内部协作备注"
+              onChange={(e) => onChange({ pmNotes: e.target.value })}
+            />
+          </label>
+        </div>
+      </CardBody>
+    </Card>
+  )
+}
+
+// ============= 空白项目快速初始化（套用模板 / 复制已有项目计划 / 手动建子项目） =============
+
+function BlankPlanInitializer({ currentProjectId, draft, onApply, onAddManualSub }: {
+  currentProjectId: string
+  draft: S.ProjectDraft
+  onApply: (payload: { nextDraft: S.ProjectDraft; suggestedBudget: number }) => void
+  onAddManualSub: () => void
+}) {
+  const allTemplates = useTemplatesStore((s) => s.templates).filter((t) => t.isActive)
+  const otherProjects = useMemo(() => projects.filter((p) => p.id !== currentProjectId), [currentProjectId])
+  const [mode, setMode] = useState<'none' | 'template' | 'copy'>('none')
+  const [templateId, setTemplateId] = useState(() => allTemplates.find((t) => t.productType === draft.project.productType)?.id ?? allTemplates[0]?.id ?? '')
+  const [sourceProjectId, setSourceProjectId] = useState(() => otherProjects[0]?.id ?? '')
+  const [startDate, setStartDate] = useState(() => draft.project.plannedStart || TODAY.toISOString().slice(0, 10))
+  const [loadingCopy, setLoadingCopy] = useState(false)
+  const [err, setErr] = useState('')
+
+  const handleApplyTemplate = () => {
+    const tmpl = allTemplates.find((t) => t.id === templateId)
+    const ver = tmpl?.versions.find((v) => v.isCurrent) ?? tmpl?.versions[0]
+    if (!tmpl || !ver) {
+      setErr('请选择有效的启用模板')
+      return
+    }
+    const res = S.applyTemplateToDraft(draft, ver.structureJson, startDate, draft.project.ownerId, {
+      id: tmpl.id,
+      version: ver.versionNumber,
+    })
+    onApply({ nextDraft: res.draft, suggestedBudget: res.suggestedBudget })
+  }
+
+  const handleCopyStructure = async () => {
+    if (!sourceProjectId) return
+    setLoadingCopy(true)
+    setErr('')
+    try {
+      const snap = await getStructure(sourceProjectId)
+      const res = S.applyCopiedSnapshotToDraft(draft, snap, startDate, draft.project.ownerId)
+      onApply({ nextDraft: res.draft, suggestedBudget: res.suggestedBudget })
+    } catch (e) {
+      setErr(errorText(e).text)
+    } finally {
+      setLoadingCopy(false)
+    }
+  }
+
+  return (
+    <Card>
+      <CardBody className="p-6 space-y-4">
+        <EmptyState
+          title="尚未配置项目任务计划（WBS）"
+          description="该项目已从主数据管理同步创建。你可以一键套用标准研发模板、复制已有项目的计划结构，或手动逐级添加子项目与任务。"
+          action={
+            <div className="flex items-center justify-center gap-2 flex-wrap">
+              {allTemplates.length > 0 && (
+                <Button variant="primary" icon={<Sparkles className="w-4 h-4" />} onClick={() => { setMode('template'); setErr('') }}>
+                  套用模板生成任务树
+                </Button>
+              )}
+              {otherProjects.length > 0 && (
+                <Button variant="secondary" icon={<Copy className="w-4 h-4" />} onClick={() => { setMode('copy'); setErr('') }}>
+                  复制已有项目结构
+                </Button>
+              )}
+              <Button variant={allTemplates.length === 0 ? 'primary' : 'ghost'} icon={<Plus className="w-4 h-4" />} onClick={onAddManualSub}>
+                手动添加子项目
+              </Button>
+            </div>
+          }
+        />
+
+        {mode === 'template' && (
+          <div className="border-t border-ink-200 pt-4 max-w-2xl mx-auto space-y-3">
+            <div className="text-sm font-medium text-ink-900">选择研发模板一键生成三级任务树</div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <label className="block md:col-span-2">
+                <span className="text-xs text-ink-600">流程模板</span>
+                <select className="input mt-1" value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
+                  {allTemplates.map((t) => (
+                    <option key={t.id} value={t.id}>{t.name}（{t.productType} · {t.currentVersion}）</option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className="text-xs text-ink-600">计划启动基准日</span>
+                <input type="date" className="input mt-1" value={startDate} onChange={(e) => e.target.value && setStartDate(e.target.value)} />
+              </label>
+            </div>
+            {err && <p className="text-xs text-red-600">{err}</p>}
+            <div className="flex items-center gap-2">
+              <Button size="sm" variant="primary" onClick={handleApplyTemplate}>生成任务草稿</Button>
+              <Button size="sm" variant="ghost" onClick={() => setMode('none')}>取消</Button>
+            </div>
+          </div>
+        )}
+
+        {mode === 'copy' && (
+          <div className="border-t border-ink-200 pt-4 max-w-2xl mx-auto space-y-3">
+            <div className="text-sm font-medium text-ink-900">从已有项目复制子项目、任务与依赖关系</div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <label className="block md:col-span-2">
+                <span className="text-xs text-ink-600">源项目</span>
+                <select className="input mt-1" value={sourceProjectId} onChange={(e) => setSourceProjectId(e.target.value)}>
+                  {otherProjects.map((p) => (
+                    <option key={p.id} value={p.id}>{p.code} · {p.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className="text-xs text-ink-600">新计划开始日</span>
+                <input type="date" className="input mt-1" value={startDate} onChange={(e) => e.target.value && setStartDate(e.target.value)} />
+              </label>
+            </div>
+            {err && <p className="text-xs text-red-600">{err}</p>}
+            <div className="flex items-center gap-2">
+              <Button size="sm" variant="primary" disabled={loadingCopy} onClick={handleCopyStructure}>
+                {loadingCopy ? '读取中…' : '载入结构草稿'}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setMode('none')}>取消</Button>
+            </div>
+          </div>
+        )}
+      </CardBody>
     </Card>
   )
 }

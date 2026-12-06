@@ -1,7 +1,9 @@
-"""One database transaction creates a PM project, durable receipt and audit."""
+"""One database transaction creates or syncs a PM project, durable receipt and audit."""
 
 import hashlib
+import hmac
 import json
+import time
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -13,8 +15,29 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.models import AuditLog, User
 from app.models.mdm_integration import MDMProjectReceipt
-from app.schemas.mdm_integration import MDMProjectCreate
-from app.services import project_records
+from app.schemas.mdm_integration import MDMProjectCreate, MDMProjectSync
+from app.services import members, project_records
+
+
+def verify_mdm_sync_token(token: str, message: str, *, now: int | None = None) -> None:
+    secret = settings.MDM_SYNC_SECRET
+    if len(secret) < 32:
+        raise HTTPException(503, "MDM 自动同步服务密钥尚未配置")
+    parts = token.split(".")
+    if len(parts) != 3 or parts[0] != "mdm-sync":
+        raise HTTPException(401, "无效的 MDM 同步签名令牌")
+    try:
+        ts = int(parts[1])
+    except ValueError:
+        raise HTTPException(401, "无效的 MDM 同步时间戳") from None
+    current = int(time.time()) if now is None else int(now)
+    if abs(current - ts) > 300:
+        raise HTTPException(401, "MDM 同步签名已过期")
+    expected = hmac.new(
+        secret.encode("utf-8"), f"{ts}.{message}".encode("utf-8"), hashlib.sha256
+    ).hexdigest()
+    if not hmac.compare_digest(parts[2], expected):
+        raise HTTPException(401, "MDM 同步签名校验失败")
 
 
 def fingerprint(body: MDMProjectCreate) -> str:
@@ -46,7 +69,7 @@ def describe(db: Session, receipt: MDMProjectReceipt) -> dict:
         "code": project.code,
         "name": project.name,
         "status": project.status,
-        "bindable": project.status in {"活跃", "暂停"},
+        "bindable": (not project.mdm_deleted) and project.status in {"活跃", "暂停"},
     }
     return {
         "request_id": receipt.request_id,
@@ -67,6 +90,94 @@ def get_receipt(db: Session, request_id: str, actor: User) -> dict:
     if receipt is None or receipt.created_by != actor.id:
         raise HTTPException(404, "创建请求不存在或无权读取")
     return describe(db, receipt)
+
+
+def sync_project(db: Session, body: MDMProjectSync) -> tuple[dict, bool]:
+    if body.source_id != settings.MDM_SOURCE_NAMESPACE:
+        raise HTTPException(400, "登记来源与服务配置不符")
+    _lock(
+        db,
+        "source:" + body.source_id + ":" + body.source_project_id,
+        "code:" + body.mdm.project_code,
+    )
+    owner = members.resolve_sync_owner(
+        db,
+        issuer=body.actor.issuer,
+        subject=body.actor.subject,
+        username=body.actor.username,
+    )
+    if owner is None:
+        raise HTTPException(422, "项目管理模块暂无可用负责人账号，请先激活至少一名成员")
+
+    receipt = db.scalar(
+        select(MDMProjectReceipt).where(
+            MDMProjectReceipt.source_id == body.source_id,
+            MDMProjectReceipt.source_project_id == body.source_project_id,
+        )
+    )
+    target_id = (
+        receipt.project_id
+        if receipt is not None
+        else (body.existing_pm_project_id or ("p-mdm-" + uuid4().hex[:24]))
+    )
+    snapshot = {
+        **body.mdm.model_dump(mode="json"),
+        "synced_at": datetime.now(UTC).isoformat(),
+    }
+    raw_hash = hashlib.sha256(
+        json.dumps(snapshot, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+
+    try:
+        project, created = project_records.upsert_mdm_synced_project(
+            db,
+            target_project_id=target_id,
+            default_owner_id=owner.id,
+            mdm_snapshot=snapshot,
+            deleted=body.deleted,
+        )
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from None
+
+    if receipt is None:
+        receipt = MDMProjectReceipt(
+            request_id=str(body.request_id),
+            source_id=body.source_id,
+            source_project_id=body.source_project_id,
+            request_hash=raw_hash,
+            project_id=project.id,
+            created_by=owner.id,
+        )
+        db.add(receipt)
+    else:
+        receipt.request_hash = raw_hash
+
+    db.add(
+        AuditLog(
+            id="al-" + uuid4().hex[:24],
+            actor_id=owner.id,
+            action="mdm_project_sync",
+            target="project",
+            target_id=project.id,
+            created_at=datetime.now(UTC),
+            detail=json.dumps(
+                {
+                    "request_id": str(body.request_id),
+                    "source_id": body.source_id,
+                    "source_project_id": body.source_project_id,
+                    "code": project.code,
+                    "deleted": body.deleted,
+                    "created": created,
+                },
+                ensure_ascii=False,
+            ),
+        )
+    )
+    db.commit()
+    db.refresh(receipt)
+    result = describe(db, receipt)
+    result["request_id"] = str(body.request_id)
+    return result, created
 
 
 def create_project(db: Session, body: MDMProjectCreate, actor: User) -> tuple[dict, bool]:

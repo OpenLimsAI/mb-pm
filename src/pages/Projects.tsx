@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { LayoutGrid, Rows3, GitBranch, Plus, FileText, Copy, PanelsTopLeft, FolderOpen } from 'lucide-react'
+import { LayoutGrid, Rows3, GitBranch, FileText, PencilLine, PanelsTopLeft, FolderOpen } from 'lucide-react'
 import { useAuth } from '../store/auth'
 import { can } from '../lib/permissions'
 import { findUser, projects, subProjects, tasks, TODAY } from '../mock'
@@ -12,7 +12,7 @@ import { ProjectCard } from '../components/projects/ProjectCard'
 import { ProjectTable } from '../components/projects/ProjectTable'
 import { ProjectWorkspace } from '../components/projects/ProjectWorkspace'
 import { PortfolioMatrix } from '../components/projects/PortfolioMatrix'
-import { CopyProjectDialog } from '../components/projects/CopyProjectDialog'
+import { EditProjectPickerDialog } from '../components/projects/EditProjectPickerDialog'
 import { TaskDrawer } from '../components/task/TaskDrawer'
 import { projectItems } from '../lib/projectWorkbench'
 import { projectStorageKey, readProjectNavigation, saveProjectNavigation, type ProjectNavigation, type ProjectScope, type ProjectView } from '../lib/projectNavigation'
@@ -34,7 +34,7 @@ function ProjectsContent({ userId }: { userId: string }) {
     const query = searchParams.get('q')
     return query === null ? saved : { ...saved, page: 'projects' as const, filters: { ...saved.filters, keyword: query } }
   })
-  const [copying, setCopying] = useState(false)
+  const [pickingEdit, setPickingEdit] = useState(false)
   const [openTaskId, setOpenTaskId] = useState<string | null>(null)
   const [today, setToday] = useState(() => new Date(TODAY))
   const root = useRef<HTMLDivElement>(null)
@@ -93,8 +93,7 @@ function ProjectsContent({ userId }: { userId: string }) {
   return <div className="projects-page" ref={root}>
     <div className="project-page-heading"><div><h1>项目管理</h1><p>{active.length} 个活跃项目 · 共 {projects.length} 个项目{mode === 'mock' && <span className="ml-2">离线演示</span>}</p></div><div className="project-control-row">
       <Button variant="ghost" icon={<FileText className="w-4 h-4" />} onClick={() => navigate('/templates')}>模板管理</Button>
-      {can(role, 'project.create') && projects.length > 0 && <Button variant="secondary" icon={<Copy className="w-4 h-4" />} disabled={mode !== 'api'} title={mode === 'api' ? '复制已有项目的结构与计划' : '离线演示模式不支持复制项目'} onClick={() => setCopying(true)}>复制项目</Button>}
-      {can(role, 'project.create') && <Button variant="primary" icon={<Plus className="w-4 h-4" />} onClick={() => navigate('/projects/new')}>创建项目</Button>}
+      {can(role, 'project.edit') && projects.length > 0 && <Button variant="primary" icon={<PencilLine className="w-4 h-4" />} disabled={mode !== 'api'} title={mode === 'api' ? '选择从主数据同步的项目，补充执行信息、预算与计划结构' : '离线演示模式不支持修改项目'} onClick={() => setPickingEdit(true)}>修改项目</Button>}
     </div></div>
     <nav className="project-page-tabs" aria-label="项目管理导航">{([{ id: 'projects', label: '全部项目', icon: FolderOpen }, { id: 'workbench', label: '工作台', icon: PanelsTopLeft }] as const).map((tab) => <button type="button" key={tab.id} aria-pressed={page === tab.id} onClick={() => change({ page: tab.id })}><tab.icon size={16} />{tab.label}{tab.id === 'projects' && <span>{projects.length}</span>}</button>)}</nav>
     {page === 'projects' ? <section aria-label="全部项目">
@@ -104,7 +103,7 @@ function ProjectsContent({ userId }: { userId: string }) {
       {!scoped.length ? <EmptyState title="没有匹配的项目" description="试试调整搜索、项目范围或筛选条件" action={<Button onClick={() => change({ filters: initialFilters, scope: 'all' })}>重置筛选</Button>} /> : view === 'cards' ? <div className="project-card-grid">{scoped.map((p) => <ProjectCard key={p.id} project={p} items={allItems.filter((item) => item.project.id === p.id)} />)}</div> : view === 'table' ? <ProjectTable projects={scoped} /> : <PortfolioMatrix projects={scoped} />}
     </section> : <ProjectWorkspace projects={active} items={allItems.filter((item) => activeIds.has(item.project.id))} userId={userId} navigation={navigation} onChange={change} onOpenTask={setOpenTaskId} />}
     <TaskDrawer task={visibleTask ?? null} onClose={() => setOpenTaskId(null)} />
-    {copying && <CopyProjectDialog onClose={() => setCopying(false)} />}
+    {pickingEdit && <EditProjectPickerDialog projects={role === 'project_lead' ? projects.filter((p) => p.ownerId === userId || p.memberIds?.includes(userId)) : projects} onClose={() => setPickingEdit(false)} />}
   </div>
 }
 

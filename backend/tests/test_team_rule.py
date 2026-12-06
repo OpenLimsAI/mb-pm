@@ -137,18 +137,52 @@ def test_owner_change_keeps_previous_owner_with_tasks(
     assert old_owner in res.json()["member_ids"]
 
 
-def test_copy_with_new_owner_keeps_assignees_in_team(
+def test_structure_owner_change_keeps_previous_owner_with_tasks_in_team(
     client, auth_headers, project_factory, iam_user
 ):
     new_owner = person(iam_user, "project_lead")
     source = project_factory("t-admin")  # 任务由原负责人 t-admin 负责
-    res = client.post(
-        f"/api/v1/projects/{source}/copy",
-        json={"code": f"CP-{uuid4().hex[:8].upper()}", "name": "复制", "owner_id": new_owner},
+    snap = client.get(f"/api/v1/projects/{source}/structure", headers=auth_headers).json()
+    preds = {d["successor_id"]: [d["predecessor_id"]] for d in snap["dependencies"]}
+    res = client.put(
+        f"/api/v1/projects/{source}/structure",
+        json={
+            "version": snap["version"],
+            "project": {"owner_id": new_owner},
+            "sub_projects": [
+                {
+                    "id": s["id"],
+                    "key": s["id"],
+                    "name": s["name"],
+                    "module": s["module"],
+                    "stage": s["stage"],
+                    "tasks": [
+                        {
+                            "id": t["id"],
+                            "key": t["id"],
+                            "code": t["code"],
+                            "name": t["name"],
+                            "is_milestone": t["is_milestone"],
+                            "owner_id": t["owner_id"],
+                            "planned_start": t["planned_start"],
+                            "planned_end": t["planned_end"],
+                            "estimated_effort": t["estimated_effort"],
+                            "cost_budget": t["cost_budget"],
+                            "notes": t["notes"],
+                            "predecessors": preds.get(t["id"], []),
+                        }
+                        for t in snap["tasks"]
+                        if t["sub_project_id"] == s["id"]
+                    ],
+                }
+                for s in snap["sub_projects"]
+            ],
+        },
         headers=auth_headers,
     )
-    assert res.status_code == 201, res.text
-    assert "t-admin" in res.json()["member_ids"]
+    assert res.status_code == 200, res.text
+    out = client.get(f"/api/v1/projects/{source}", headers=auth_headers).json()
+    assert out["owner_id"] == new_owner and "t-admin" in out["member_ids"]
 
 
 def test_backfill_adds_assignees_once(client, project_factory, iam_user):

@@ -128,7 +128,7 @@ export function ProjectBudgetCard({ project, editor }: { project: Project; edito
               </>
             ) : (
               <div className="mt-2 text-xs text-ink-400 leading-relaxed">
-                尚未设置项目预算。{canEditProject ? <>可在页首「编辑项目」中设置。</> : <>请联系系统管理员或项目负责人设置。</>}
+                尚未设置项目预算。{canEditProject ? <>可在页首「修改项目」中设置。</> : <>请联系系统管理员或项目负责人设置。</>}
               </div>
             )}
           </div>

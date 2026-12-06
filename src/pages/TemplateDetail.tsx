@@ -80,8 +80,8 @@ export default function TemplateDetail() {
                 甘特图预览
               </Button>
               <Button variant="primary" size="sm" icon={<ArrowRight className="w-3.5 h-3.5" />}
-                      onClick={() => navigate('/projects/new')}>
-                用此模板创建项目
+                      onClick={() => navigate('/projects')}>
+                前往项目套用模板
               </Button>
             </div>
           </div>

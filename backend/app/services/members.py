@@ -130,3 +130,57 @@ def reconcile_with_iam(db: Session, *, force: bool = False) -> int:
         db.commit()
         log.info("已按 IAM 同步 %d 处成员信息", changed)
     return changed
+
+
+def resolve_sync_owner(
+    db: Session,
+    *,
+    issuer: str | None = None,
+    subject: str | None = None,
+    username: str | None = None,
+) -> User | None:
+    """Resolve an active PM User for an MDM-synced project."""
+    if issuer and subject:
+        identity = db.get(IAMIdentity, (issuer.rstrip("/"), subject))
+        if identity is not None:
+            user = db.get(User, identity.user_id)
+            if user is not None and user.is_active:
+                return user
+    if username:
+        user = (
+            db.query(User)
+            .filter(func.lower(User.username) == username.strip().lower(), User.is_active.is_(True))
+            .first()
+        )
+        if user is not None:
+            return user
+    for role in ("cmc_lead", "admin", "project_lead"):
+        user = (
+            db.query(User)
+            .filter(User.role == role, User.is_active.is_(True))
+            .order_by(User.id)
+            .first()
+        )
+        if user is not None:
+            return user
+    return db.query(User).filter(User.is_active.is_(True)).order_by(User.id).first()
+
+
+def get_active_member(db: Session, user_id: str) -> User | None:
+    user = db.get(User, user_id)
+    return user if (user is not None and user.is_active) else None
+
+
+def sync_verifier_user(db: Session) -> User:
+    resolved = resolve_sync_owner(db)
+    if resolved is not None:
+        return resolved
+    return User(
+        id="mdm-sync-verifier",
+        username="mdm-sync",
+        display_name="MDM Sync",
+        email="mdm-sync@mabpharm.example",
+        role="admin",
+        is_active=True,
+    )
+

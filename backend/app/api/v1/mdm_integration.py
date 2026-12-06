@@ -1,9 +1,11 @@
-"""Dedicated delegated-user audience; ordinary PM routes do not accept it."""
+"""Dedicated MDM integration gateway: server-to-server HMAC sync + delegated OIDC fallback."""
 
+import json
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -12,9 +14,19 @@ from app.core.config import settings
 from app.core.security import decode_access_token, resolve_identity
 from app.db.session import get_db
 from app.models import User
-from app.schemas.mdm_integration import PRODUCT_TYPES, STAGES, MDMProjectCreate
-from app.services import password_policy
-from app.services.mdm_integration import create_project, get_receipt
+from app.schemas.mdm_integration import (
+    PRODUCT_TYPES,
+    STAGES,
+    MDMProjectCreate,
+    MDMProjectSync,
+)
+from app.services import members, password_policy
+from app.services.mdm_integration import (
+    create_project,
+    get_receipt,
+    sync_project,
+    verify_mdm_sync_token,
+)
 
 router = APIRouter(prefix="/integration/mdm", tags=["mdm-integration"])
 
@@ -48,6 +60,9 @@ def creator(user: Annotated[User, Depends(delegated_user)]) -> User:
 
 def reference_user(request: Request, db: Annotated[Session, Depends(get_db)]) -> User:
     authorization = request.headers.get("authorization", "")
+    if authorization.startswith("Bearer mdm-sync."):
+        verify_mdm_sync_token(authorization[7:].strip(), f"GET:{request.url.path}")
+        return members.sync_verifier_user(db)
     if authorization:
         try:
             return get_current_user(request, db)
@@ -71,16 +86,34 @@ def owners(user: Annotated[User, Depends(creator)], db: Annotated[Session, Depen
 
 
 @router.post("/projects")
-def create(
-    body: MDMProjectCreate,
+async def create_or_sync(
+    request: Request,
     response: Response,
-    user: Annotated[User, Depends(creator)],
     db: Annotated[Session, Depends(get_db)],
 ):
-    receipt, created = create_project(db, body, user)
+    authorization = request.headers.get("authorization", "")
+    raw_bytes = await request.body()
+    raw_text = raw_bytes.decode("utf-8", errors="replace")
+    if authorization.startswith("Bearer mdm-sync."):
+        verify_mdm_sync_token(authorization[7:].strip(), raw_text)
+        try:
+            sync_body = MDMProjectSync.model_validate_json(raw_bytes)
+        except ValidationError as exc:
+            raise HTTPException(422, json.loads(exc.json())) from None
+        receipt_out, created = sync_project(db, sync_body)
+        response.status_code = 201 if created else 200
+        response.headers["Cache-Control"] = "no-store"
+        return receipt_out
+
+    user = creator(delegated_user(request, db))
+    try:
+        create_body = MDMProjectCreate.model_validate_json(raw_bytes)
+    except ValidationError as exc:
+        raise HTTPException(422, json.loads(exc.json())) from None
+    receipt_out, created = create_project(db, create_body, user)
     response.status_code = 201 if created else 200
     response.headers["Cache-Control"] = "no-store"
-    return receipt
+    return receipt_out
 
 
 @router.get("/projects/{request_id}")
