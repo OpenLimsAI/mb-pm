@@ -199,11 +199,12 @@
 
 :root .efficient-portal .workspace-section-heading h2 {
   margin: 0;
-  font-size: 15.5px;
+  font-size: 15px;
   font-weight: 700;
   line-height: 1.3;
   color: #0f172a;
   letter-spacing: -0.1px;
+  white-space: nowrap;
 }
 
 :root .efficient-portal .workspace-section-tag {
@@ -216,6 +217,7 @@
   font-size: 11px;
   font-weight: 600;
   line-height: 1.25;
+  white-space: nowrap;
 }
 
 :root .efficient-portal .workspace-section-label {
@@ -633,8 +635,8 @@
 :root .efficient-portal .workspace-sections--compact {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
-  margin-top: 14px;
+  gap: 11px;
+  margin-top: 11px;
 }
 
 :root .efficient-portal .workspace-sections--compact .workspace-category {
@@ -644,7 +646,43 @@
 }
 
 :root .efficient-portal .workspace-sections--compact .workspace-section-heading {
-  padding: 10px 15px;
+  gap: 8px;
+  padding: 8px 12px;
+}
+
+:root .efficient-portal .workspace-sections--compact .workspace-section-title-group {
+  gap: 9px;
+}
+
+:root .efficient-portal .workspace-sections--compact .workspace-section-topline {
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+
+:root .efficient-portal .workspace-sections--compact .workspace-section-heading h2 {
+  font-size: 14.5px;
+}
+
+:root .efficient-portal .workspace-sections--compact .workspace-section-tag {
+  padding: 1px 7px;
+  font-size: 10.5px;
+}
+
+:root .efficient-portal .workspace-sections--compact .workspace-section-count {
+  padding: 2px 8px;
+  font-size: 11px;
+}
+
+:root .efficient-portal .workspace-sections--compact .workspace-section-icon {
+  width: 28px;
+  height: 28px;
+}
+
+:root .efficient-portal .workspace-sections--compact .workspace-section-heading p {
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 :root .efficient-portal .workspace-sections--compact .workspace-section-label {
@@ -654,8 +692,8 @@
 :root .efficient-portal .workspace-sections--compact .workspace-category > .workspace-app-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  padding: 12px 14px 14px;
+  gap: 9px;
+  padding: 10px 12px 11px;
   flex: 1;
 }
 
@@ -666,13 +704,13 @@
 /* Standard Compact Horizontal Media Card */
 :root .efficient-portal .workspace-sections--compact .workspace-app-card.workspace-app-card--compact {
   display: grid;
-  grid-template-columns: 38px minmax(0, 1fr);
+  grid-template-columns: 36px minmax(0, 1fr);
   grid-template-rows: auto;
   align-items: start;
   text-align: left;
-  gap: 11px;
-  padding: 12px 13px;
-  min-height: 88px;
+  gap: 10px;
+  padding: 10px 12px;
+  min-height: 78px;
   border: 1px solid #e2e8f0;
   border-radius: 7px;
   background: #fbfdff;
@@ -690,8 +728,8 @@
 :root .efficient-portal .workspace-sections--compact .workspace-app-card--compact .workspace-app-icon {
   grid-column: 1;
   grid-row: 1;
-  width: 38px;
-  height: 38px;
+  width: 36px;
+  height: 36px;
   margin: 1px 0 0;
   border-radius: 8px;
   display: flex;
@@ -743,9 +781,9 @@
 }
 
 :root .efficient-portal .workspace-sections--compact .workspace-compact-summary {
-  margin: 4px 0 0;
-  font-size: 12px;
-  line-height: 1.45;
+  margin: 3px 0 0;
+  font-size: 11.5px;
+  line-height: 1.42;
   color: #475569;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -754,7 +792,7 @@
 }
 
 :root .efficient-portal .workspace-sections--compact .workspace-compact-footer {
-  margin-top: 7px;
+  margin-top: 6px;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -841,18 +879,18 @@
 
 /* Flagship AI Assistant Spotlight Card in Compact Mode */
 :root .efficient-portal .workspace-sections--compact .workspace-app-card--assistant.workspace-app-card--compact {
-  grid-template-columns: 44px minmax(0, 1fr) auto;
+  grid-template-columns: 42px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 14px;
+  gap: 13px;
   min-height: 0;
-  padding: 13px 16px;
+  padding: 10px 14px;
   background: linear-gradient(135deg, #f5f9ff 0%, #ffffff 65%);
   border-color: #cbd5e1;
 }
 
 :root .efficient-portal .workspace-sections--compact .workspace-app-card--assistant.workspace-app-card--compact:not(.workspace-app-card--unavailable) .workspace-app-icon {
-  width: 44px;
-  height: 44px;
+  width: 42px;
+  height: 42px;
   margin: 0;
   border-radius: 10px;
   background: var(--cat-accent);
@@ -916,8 +954,8 @@
 @media (min-width: 1180px) {
   :root .efficient-portal .workspace-sections--compact {
     grid-template-columns: repeat(12, minmax(0, 1fr));
-    gap: 14px;
-    margin-top: 14px;
+    gap: 11px;
+    margin-top: 11px;
     align-items: stretch;
   }
 
@@ -930,11 +968,11 @@
   }
 
   :root .efficient-portal .workspace-sections--compact #workspace-business {
-    grid-column: span 9;
+    grid-column: span 8;
   }
 
   :root .efficient-portal .workspace-sections--compact #workspace-data {
-    grid-column: span 3;
+    grid-column: span 4;
   }
 
   :root .efficient-portal .workspace-sections--compact #workspace-settings {
@@ -943,22 +981,22 @@
 
   :root .efficient-portal .workspace-sections--compact #workspace-knowledge > .workspace-app-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 10px;
+    gap: 9px;
   }
 
   :root .efficient-portal .workspace-sections--compact #workspace-business > .workspace-app-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 10px;
+    gap: 9px;
   }
 
   :root .efficient-portal .workspace-sections--compact #workspace-data > .workspace-app-grid {
     grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
+    gap: 9px;
   }
 
   :root .efficient-portal .workspace-sections--compact #workspace-settings > .workspace-app-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 10px;
+    gap: 9px;
   }
 }
 
@@ -978,6 +1016,14 @@
   :root .efficient-portal .workspace-section-heading {
     align-items: flex-start;
     padding: 10px 13px;
+  }
+
+  :root .efficient-portal .workspace-sections--compact .workspace-section-topline {
+    flex-wrap: wrap;
+  }
+
+  :root .efficient-portal .workspace-sections--compact .workspace-section-heading p {
+    white-space: normal;
   }
 
   :root .efficient-portal .workspace-section-label,
