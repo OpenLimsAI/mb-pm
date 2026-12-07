@@ -3,7 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-route
 import Login from './pages/Login'
 import { WorkspacePage } from './pages/Workspace'
 import PortalGate from './components/portal/PortalGate'
-import { accountsUrl, dataBackupUrl, assistantUrl, feedbackUrl, informationUrl, knowledgeSourcesUrl, solutionsUrl, releaseNotesUrl, settingsRedirect, siteMode, workspaceUrl } from './lib/site'
+import { accountsUrl, dataBackupUrl, assistantUrl, feedbackUrl, informationUrl, knowledgeSourcesUrl, mdmLaunchUrl, solutionsUrl, releaseNotesUrl, settingsRedirect, siteMode, workspaceUrl } from './lib/site'
 import { RequirePerm } from './components/auth/RequirePerm'
 import { BootSplash } from './components/auth/AuthStatus'
 
@@ -76,6 +76,7 @@ export default function App() {
           <Route path="/knowledge-sources/*" element={<ExternalRedirect to={knowledgeSourcesUrl} message="正在打开知识源 …" />} />
           <Route path="/information/*" element={<ExternalRedirect to={informationUrl} message="正在打开行业信息 …" />} />
           <Route path="/solutions/*" element={<ExternalRedirect to={solutionsUrl} message="正在打开研究报告 …" />} />
+          <Route path="/launch/mdm" element={<ExternalRedirect to={mdmLaunchUrl} message="正在打开主数据管理 …" />} />
           {/* 个人设置回门户；旧 AI 标签直达项目管理 AI设置 */}
           <Route path="/settings" element={<SettingsRoute />} />
           <Route path="/org" element={<ExternalRedirect to={accountsUrl} message="正在打开账号管理 …" />} />

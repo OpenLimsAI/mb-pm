@@ -5,7 +5,6 @@
 // · 项目结构：支持一键套用研发模板、复制已有项目计划结构，或手动增删改子项目、任务 / 里程碑、前置依赖，点「保存修改」一次性提交。
 
 import { Fragment, useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { AlertTriangle, Copy, ExternalLink, Info, Loader2, Lock, PencilLine, Plus, RotateCcw, Sparkles } from 'lucide-react'
 import axios from 'axios'
 import type { ProductType, Project, Stage, User } from '../../types'
@@ -22,6 +21,7 @@ import {
 import * as S from '../../lib/projectStructure'
 import { cn } from '../../lib/cn'
 import { ProjectBudgetCard } from './ProjectBudgetCard'
+import { ProjectMDMLink } from './ProjectMDMLink'
 import { financeDraftState, toFinanceDraft, type FinanceDraft } from '../../lib/financeDraft'
 import { ADD_TO_TEAM_HINT, teamIds } from '../../lib/projectTeam'
 import {
@@ -214,7 +214,7 @@ export function ProjectStructureEditor({ project, onExit }: { project: Project; 
       )}
 
       <div className="space-y-3">
-        <MDMReadOnlyCard draft={draft} />
+        <MDMReadOnlyCard projectId={project.id} draft={draft} />
 
         <PMSupplementCard
           draft={draft}
@@ -483,7 +483,7 @@ function ProjectTaskDrawer({ draft, state, project, onClose, onSubmit }: {
 
 // ============= 主数据登记信息（只读） =============
 
-function MDMReadOnlyCard({ draft }: { draft: S.ProjectDraft }) {
+function MDMReadOnlyCard({ projectId, draft }: { projectId: string; draft: S.ProjectDraft }) {
   const mdm = draft.mdmInfo
   const desc = mdm?.description ?? draft.description
   return (
@@ -497,12 +497,13 @@ function MDMReadOnlyCard({ draft }: { draft: S.ProjectDraft }) {
               <Lock className="w-3 h-3" /> 仅可在主数据管理模块更改
             </span>
           </div>
-          <Link
-            to="/launch/mdm"
+          <ProjectMDMLink
+            projectId={projectId}
             className="inline-flex items-center gap-1 text-xs text-brand-700 hover:text-brand-900"
+            title="前往主数据管理查看并修改该项目登记信息"
           >
             前往主数据管理 <ExternalLink className="w-3 h-3" />
-          </Link>
+          </ProjectMDMLink>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">

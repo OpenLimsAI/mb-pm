@@ -16,7 +16,6 @@ vi.mock('../components/project/MilestoneTimeline', () => ({ MilestoneTimeline: (
 vi.mock('../components/project/ProjectBudgetCard', () => ({ ProjectBudgetCard: () => null }))
 vi.mock('../components/project/BaselinePanel', () => ({ BaselinePanel: () => null }))
 vi.mock('../components/project/DelayImpact', () => ({ DelayImpact: () => null }))
-vi.mock('../components/project/ProjectExchange', () => ({ ProjectExchange: () => null }))
 vi.mock('../components/project/TemplateUpgrade', () => ({ TemplateUpgrade: () => null }))
 vi.mock('../components/project/ProgressPolicy', () => ({ ProgressPolicy: () => null }))
 vi.mock('../components/project/TeamPanel', () => ({ TeamPanel: () => null }))
@@ -36,6 +35,7 @@ test('项目详情移除独立 AI 分析页签，旧链接保留核对和任务�
     <Route path="/projects/:id" element={<><Location /><ProjectDetail /></>} />
   </Routes></MemoryRouter>)
   expect(screen.queryByRole('button', { name: 'AI 分析' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Excel 导入导出' })).not.toBeInTheDocument()
   expect(screen.getByText(`统一项目助手 ${project.id}`)).toBeInTheDocument()
   await waitFor(() => expect(screen.getByLabelText('当前位置')).toHaveTextContent('assistant=proposal'))
   expect(screen.getByLabelText('当前位置')).toHaveTextContent('agent_proposal=proposal-1&task=existing')
