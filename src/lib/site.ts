@@ -36,6 +36,7 @@ export const informationUrl = siteMode === 'pm' ? `${portalPublicUrl}/informatio
 export const feedbackUrl = siteMode === 'pm' ? `${portalPublicUrl}/feedback` : '/feedback'
 export const assistantUrl = siteMode === 'pm' ? `${portalPublicUrl}/assistant` : '/assistant'
 export const solutionsUrl = siteMode === 'pm' ? `${portalPublicUrl}/solutions` : '/solutions'
+export const mdmLaunchUrl = siteMode === 'pm' ? `${portalPublicUrl}/launch/mdm` : '/launch/mdm'
 /** 门户「账号管理」：成员与账号的唯一修改入口（与 IAM 同步），也是组织名单（仅系统管理员 / 项目负责人可见）。 */
 export const accountsUrl = siteMode === 'combined' ? '/accounts' : `${portalPublicUrl}/accounts`
 /** 门户「我的设置」：个人身份、用户名 / 密码及应用访问。 */

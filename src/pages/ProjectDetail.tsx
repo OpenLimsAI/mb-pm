@@ -19,10 +19,8 @@ import { ProjectBudgetCard } from '../components/project/ProjectBudgetCard'
 import { BaselinePanel } from '../components/project/BaselinePanel'
 import { PMManagement } from '../components/management/PMManagement'
 import { DelayImpact } from '../components/project/DelayImpact'
-import { ProjectExchange } from '../components/project/ProjectExchange'
 import { TemplateUpgrade } from '../components/project/TemplateUpgrade'
 import { ProgressPolicy } from '../components/project/ProgressPolicy'
-import { refreshAllData } from '../data/bootstrap'
 import { TeamPanel } from '../components/project/TeamPanel'
 import { ProjectStructureEditor } from '../components/project/ProjectStructureEditor'
 import { TaskDrawer } from '../components/task/TaskDrawer'
@@ -132,8 +130,6 @@ export default function ProjectDetail() {
         onEdit={startEditing}
         editDisabledReason={online ? undefined : '离线演示模式不支持修改项目'}
       />
-
-      <ProjectExchange key={project.id} projectId={project.id} canManage={online && (role === 'admin' || role === 'cmc_lead' || (role === 'project_lead' && userId === project.ownerId))} onApplied={refreshAllData} />
 
       {notice && (
         <div role="status" className="p-3 rounded-lg bg-emerald-50 text-emerald-800 text-sm flex items-center gap-2">

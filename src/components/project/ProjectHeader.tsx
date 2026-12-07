@@ -6,6 +6,7 @@ import { findUser, getProjectSpan, templates as allTemplates } from '../../mock'
 import { getProjectSummary } from '../../lib/analytics'
 import { MDM_STATUS_LABELS, labelOrRaw } from '../../lib/mdmLabels'
 import { cn } from '../../lib/cn'
+import { ProjectMDMLink } from './ProjectMDMLink'
 
 export function ProjectHeader({ project, onEdit, editDisabledReason }: {
   project: Project
@@ -26,13 +27,13 @@ export function ProjectHeader({ project, onEdit, editDisabledReason }: {
           <ArrowLeft className="w-3 h-3" /> 返回项目列表
         </Link>
         <div className="flex items-center gap-2">
-          <Link
-            to="/launch/mdm"
+          <ProjectMDMLink
+            projectId={project.id}
             className="inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded border border-ink-200 text-ink-600 hover:text-ink-900 hover:border-ink-300"
             title="主数据登记字段仅可在主数据管理模块中更改"
           >
             <Lock className="w-3 h-3" /> 主数据详情 <ExternalLink className="w-3 h-3" />
-          </Link>
+          </ProjectMDMLink>
           {onEdit && (
             <Button
               size="sm"
