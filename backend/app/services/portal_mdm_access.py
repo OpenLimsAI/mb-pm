@@ -56,7 +56,10 @@ def _call(action: str, payload: dict) -> dict:
         response = httpx.post(
             _base() + path,
             content=body.encode(),
-            headers={"Authorization": f"Bearer {_sign(path, body)}", "Content-Type": "application/json"},
+            headers={
+                "Authorization": f"Bearer {_sign(path, body)}",
+                "Content-Type": "application/json",
+            },
             timeout=10.0,
         )
     except httpx.HTTPError:
@@ -77,16 +80,33 @@ def overview(db: Session, actor: Actor) -> dict:
     """账号列表中每个账号的主数据开通状态及可选角色（仅系统管理员）。"""
     accounts._admin_only(actor)
     if not configured():
-        return {"configured": False, "roles": [], "accounts": {}, "actor_allowed": False, "message": "主数据开通服务尚未配置"}
+        return {
+            "configured": False,
+            "roles": [],
+            "accounts": {},
+            "actor_allowed": False,
+            "message": "主数据开通服务尚未配置",
+        }
     subjects = [a.id for a in accounts.snapshot(db, actor).accounts]
     try:
         data = _call("describe", {"actor_subject": actor.subject, "subjects": subjects})
     except HTTPException as exc:
         if exc.status_code == status.HTTP_403_FORBIDDEN:
-            return {"configured": True, "roles": [], "accounts": {}, "actor_allowed": False, "message": exc.detail}
+            return {
+                "configured": True,
+                "roles": [],
+                "accounts": {},
+                "actor_allowed": False,
+                "message": exc.detail,
+            }
         raise
-    return {"configured": True, "roles": data.get("roles", []), "accounts": data.get("accounts", {}),
-            "actor_allowed": True, "message": ""}
+    return {
+        "configured": True,
+        "roles": data.get("roles", []),
+        "accounts": data.get("accounts", {}),
+        "actor_allowed": True,
+        "message": "",
+    }
 
 
 def update(db: Session, actor: Actor, subject: str, role_code: str | None) -> dict:
@@ -95,16 +115,24 @@ def update(db: Session, actor: Actor, subject: str, role_code: str | None) -> di
     account = accounts._target(subject)
     if account.get("isForbidden"):
         raise HTTPException(status.HTTP_409_CONFLICT, "该账号已在 IAM 停用，请先启用再开通主数据")
-    result = _call("apply", {
-        "actor_subject": actor.subject,
-        "subject": subject,
-        "username": account["name"],
-        "email": account.get("email") or "",
-        "full_name": (account.get("displayName") or account["name"])[:128],
-        "role_code": role_code,
-        "reason": f"门户账号管理：{actor.username} {'开通主数据角色 ' + role_code if role_code else '停用主数据访问'}",
-    })
-    accounts._audit(db, actor, "开通主数据" if role_code else "停用主数据", subject,
-                    {"username": account["name"], "mdm_role": role_code, "result": result})
+    result = _call(
+        "apply",
+        {
+            "actor_subject": actor.subject,
+            "subject": subject,
+            "username": account["name"],
+            "email": account.get("email") or "",
+            "full_name": (account.get("displayName") or account["name"])[:128],
+            "role_code": role_code,
+            "reason": f"门户账号管理：{actor.username} {'开通主数据角色 ' + role_code if role_code else '停用主数据访问'}",
+        },
+    )
+    accounts._audit(
+        db,
+        actor,
+        "开通主数据" if role_code else "停用主数据",
+        subject,
+        {"username": account["name"], "mdm_role": role_code, "result": result},
+    )
     db.commit()
     return result

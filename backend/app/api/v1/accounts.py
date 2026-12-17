@@ -38,7 +38,9 @@ AccountId = Path(min_length=1, max_length=255)
 
 class MDMAccessUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    role_code: str | None = Field(default=None, min_length=1, max_length=32, pattern=r"^[A-Z][A-Z0-9_]*$")
+    role_code: str | None = Field(
+        default=None, min_length=1, max_length=32, pattern=r"^[A-Z][A-Z0-9_]*$"
+    )
 
 
 def reader(request: Request, db: Session = Depends(get_db)) -> Actor:
