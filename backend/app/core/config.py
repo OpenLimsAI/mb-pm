@@ -114,6 +114,8 @@ class Settings(BaseSettings):
     MDM_PUBLIC_URL: str = ""
     MDM_DELEGATION_CLIENT_ID: str = ""
     MDM_SYNC_SECRET: str = Field(default="", repr=False)
+    # 账号管理开通主数据访问：MDM 后端私网地址（如 http://mdm-backend:8000）；空值关闭该功能。
+    MDM_ADMIN_API_URL: str = ""
     AGENT_DELEGATION_CLIENT_ID: str = ""  # 独立用户委托受众；空值关闭 Agent 接口。
     MDM_SOURCE_NAMESPACE: str = "mdm"
     OIDC_GLOBAL_LOGOUT_ENABLED: bool = False

@@ -11,9 +11,9 @@ import { Button, Tag } from '../components/ui'
 import {
   AccountDialog, CreateAccountDialog, CredentialDialog, type AccountTab, type Credentials,
 } from '../components/accounts/AccountDialogs'
-import { fetchAccounts, repairAccount, type Account, type AccountIssue, type ActorTier } from '../api/accounts'
+import { fetchAccounts, fetchMDMAccess, repairAccount, type Account, type AccountIssue, type ActorTier, type MDMAccessOverview } from '../api/accounts'
 import { accountError } from '../lib/account'
-import { kbRoleLabel, legacyPMNote, pmIdentityLabel } from '../lib/accountAdmin'
+import { kbRoleLabel, legacyPMNote, mdmStateLabel, pmIdentityLabel } from '../lib/accountAdmin'
 import { cn } from '../lib/cn'
 
 type Filter = 'all' | 'disabled'
@@ -53,6 +53,10 @@ function AccountsAdmin() {
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [notice, setNotice] = useState('')
   const [fixing, setFixing] = useState<string | null>(null)
+  const [mdm, setMDM] = useState<MDMAccessOverview | null>(null)
+  const loadMDM = useCallback(() => fetchMDMAccess().then(setMDM, (e) => setMDM({
+    configured: false, actorAllowed: false, message: `主数据开通状态读取失败：${accountError(e)}`, roles: [], accounts: {},
+  })), [])
 
   const apply = useCallback((data: Awaited<ReturnType<typeof fetchAccounts>>) => {
     setAccounts(data.accounts)
@@ -60,7 +64,8 @@ function AccountsAdmin() {
     setRoles(data.roles)
     setActor(data.actor)
     setStatus('ready')
-  }, [])
+    if (data.actor === 'admin') void loadMDM()
+  }, [loadMDM])
   const fail = useCallback((e: unknown) => {
     setLoadError(accountError(e))
     setStatus('error')
@@ -143,14 +148,14 @@ function AccountsAdmin() {
         <div className="bg-white border border-[#dfe7ed] rounded-xl overflow-x-auto">
           {status === 'loading' && accounts.length === 0 ? <div className="p-10 text-center text-sm text-ink-500"><Loader2 className="w-5 h-5 animate-spin inline mr-2" />正在读取 IAM 账号…</div>
             : status === 'error' ? <div className="p-10 text-center text-sm text-red-600"><AlertTriangle className="w-5 h-5 inline mr-2" />{loadError}</div>
-              : <AccountTable accounts={visible} actor={actor} onEdit={(account) => setDialog({ kind: 'edit', account })} />}
+              : <AccountTable accounts={visible} actor={actor} mdm={mdm} onEdit={(account) => setDialog({ kind: 'edit', account })} />}
         </div>
 
       </>}
 
       {dialog?.kind === 'create' && <CreateAccountDialog preset={dialog.preset} available={roles} onClose={() => setDialog(null)}
         onCreated={(credentials) => { setDialog({ kind: 'credentials', credentials }); setNotice(`已创建 ${credentials.displayName} 的账号。`); void load() }} />}
-      {dialog?.kind === 'edit' && <AccountDialog account={dialog.account} initialTab={dialog.tab} available={roles} onClose={() => setDialog(null)} onSaved={done}
+      {dialog?.kind === 'edit' && <AccountDialog account={dialog.account} initialTab={dialog.tab} available={roles} mdm={mdm} onClose={() => setDialog(null)} onSaved={done}
         onPasswordReset={(credentials) => { setDialog({ kind: 'credentials', credentials }); setNotice(`已重置 ${credentials.displayName} 的密码。`); void load() }} />}
       {dialog?.kind === 'credentials' && <CredentialDialog credentials={dialog.credentials} onClose={() => setDialog(null)} />}
     </PortalLayout>
@@ -199,8 +204,9 @@ function IssuesPanel({ issues, fixing, onFix }: { issues: AccountIssue[]; fixing
 
 const Dash = () => <span className="text-ink-500/60">—</span>
 
-function AccountTable({ accounts, actor, onEdit }: { accounts: Account[]; actor: ActorTier; onEdit: (account: Account) => void }) {
+function AccountTable({ accounts, actor, mdm, onEdit }: { accounts: Account[]; actor: ActorTier; mdm: MDMAccessOverview | null; onEdit: (account: Account) => void }) {
   if (accounts.length === 0) return <div className="p-10 text-center text-sm text-ink-500">没有符合条件的账号。</div>
+  const showMDM = actor === 'admin' && !!mdm?.configured && mdm.actorAllowed
   return (
     <table className="w-full min-w-[1040px] text-sm">
       <thead>
@@ -209,6 +215,7 @@ function AccountTable({ accounts, actor, onEdit }: { accounts: Account[]; actor:
           <th className="font-medium px-3 py-2.5">平台身份</th>
           <th className="font-medium px-3 py-2.5">项目管理</th>
           <th className="font-medium px-3 py-2.5">知识库</th>
+          {showMDM && <th className="font-medium px-3 py-2.5">主数据</th>}
           <th className="font-medium px-3 py-2.5">专业组</th>
           <th className="font-medium px-3 py-2.5 text-right">周工时</th>
           <th className="font-medium px-3 py-2.5">状态</th>
@@ -243,6 +250,9 @@ function AccountTable({ accounts, actor, onEdit }: { accounts: Account[]; actor:
             <td className="px-3 py-3">
               <Tag tone={a.kbRole === 'editor' ? 'green' : a.kbRole === 'viewer' ? 'gray' : 'yellow'} className="whitespace-nowrap">{kbRoleLabel(a.kbRole)}</Tag>
             </td>
+            {showMDM && mdm && <td className="px-3 py-3">
+              <Tag tone={mdm.accounts[a.id]?.enabled ? 'blue' : 'gray'} className="whitespace-nowrap">{mdmStateLabel(mdm.accounts[a.id], mdm.roles)}</Tag>
+            </td>}
             <td className="px-3 py-3 text-ink-700">{a.pmMember?.specialtyGroup || <Dash />}</td>
             <td className="px-3 py-3 text-right tabular-nums text-ink-700">{a.pmMember ? `${a.pmMember.weeklyHours}h` : <Dash />}</td>
             <td className="px-3 py-3">
