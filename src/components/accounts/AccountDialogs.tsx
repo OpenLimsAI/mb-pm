@@ -5,11 +5,11 @@ import { AlertTriangle, Check, Copy, Eye, EyeOff, Loader2, Power, RefreshCw, Tra
 import { Button } from '../ui'
 import { cn } from '../../lib/cn'
 import { accountError, normalizeUsername, passwordProblem, PASSWORD_HINT, usernameProblem, USERNAME_HINT } from '../../lib/account'
-import { credentialText, generatePassword, kbRoleLabel, legacyPMNote, specialtyGroups } from '../../lib/accountAdmin'
+import { credentialText, generatePassword, kbRoleLabel, legacyPMNote, mdmStateLabel, specialtyGroups } from '../../lib/accountAdmin'
 import { portalPublicUrl } from '../../lib/site'
 import {
-  createAccount, deleteAccount, renameAccount, resetAccountPassword, updateAccount,
-  type Account, type AccountUpdateInput,
+  createAccount, deleteAccount, renameAccount, resetAccountPassword, updateAccount, updateMDMAccess,
+  type Account, type AccountUpdateInput, type MDMAccessOverview,
 } from '../../api/accounts'
 import type { SpecialtyGroup } from '../../types'
 import { AccountPermissions, type PermissionValue } from './AccountPermissions'
@@ -218,10 +218,11 @@ export function CreateAccountDialog({ preset, available, onClose, onCreated }: {
 
 // —— 编辑账号：四个分页 —— //
 
-export type AccountTab = 'profile' | 'username' | 'password' | 'status'
+export type AccountTab = 'profile' | 'mdm' | 'username' | 'password' | 'status'
 
 const TABS: { id: AccountTab; label: string }[] = [
   { id: 'profile', label: '资料与身份' },
+  { id: 'mdm', label: '主数据' },
   { id: 'username', label: '用户名' },
   { id: 'password', label: '重置密码' },
   { id: 'status', label: '停用 / 删除' },
@@ -229,6 +230,7 @@ const TABS: { id: AccountTab; label: string }[] = [
 
 function blockedReason(tab: AccountTab, account: Account): string | null {
   if (tab === 'profile') return null
+  if (tab === 'mdm') return account.isSelf ? '不能修改自己的主数据权限，请由另一位同时是主数据系统管理员的同事操作。' : null
   if (account.orgAdmin) return ORG_ADMIN_TIP
   if (!account.isSelf) return null
   if (tab === 'password') return '修改自己的密码请到工作台「我的设置」。'
@@ -244,10 +246,12 @@ interface PanelProps {
 }
 
 /** 编辑账号（系统管理员）：资料与身份、用户名、重置密码、停用 / 删除 合在一个对话框里。 */
-export function AccountDialog({ account, initialTab = 'profile', available, onClose, onSaved, onPasswordReset }: {
+export function AccountDialog({ account, initialTab = 'profile', available, mdm, onClose, onSaved, onPasswordReset }: {
   account: Account
   initialTab?: AccountTab
   available: string[]
+  /** 主数据开通概况；null 表示尚未读取或读取失败。 */
+  mdm?: MDMAccessOverview | null
   onClose: () => void
   onSaved: (message: string) => void
   onPasswordReset: (c: Credentials) => void
@@ -281,6 +285,7 @@ export function AccountDialog({ account, initialTab = 'profile', available, onCl
         <Footer><Button onClick={onClose}>关闭</Button></Footer>
       </>
         : tab === 'profile' ? <ProfilePanel {...panel} available={available} onSaved={onSaved} onDirtyChange={setDirty} />
+          : tab === 'mdm' ? <MDMPanel {...panel} mdm={mdm ?? null} onSaved={onSaved} />
           : tab === 'username' ? <UsernamePanel {...panel} onSaved={onSaved} />
             : tab === 'password' ? <PasswordPanel {...panel} onDone={onPasswordReset} />
               : <StatusPanel {...panel} onSaved={onSaved} />}
@@ -365,6 +370,43 @@ function ProfilePanel({ account, busy, setBusy, onClose, available, onSaved, onD
     <Footer>
       <Button disabled={busy} onClick={onClose}>取消</Button>
       <Button variant="primary" disabled={!ready || !dirty || busy} onClick={submit} icon={busy ? <Spinner /> : <Check className="w-3.5 h-3.5" />}>保存</Button>
+    </Footer>
+  </>
+}
+
+// —— 主数据开通：权限独立于门户，保存时由 MDM 再核对操作人本人是主数据系统管理员 —— //
+
+function MDMPanel({ account, busy, setBusy, onClose, mdm, onSaved }: PanelProps & { mdm: MDMAccessOverview | null; onSaved: (m: string) => void }) {
+  const state = mdm?.accounts[account.id]
+  const current = state?.enabled ? state.roleCodes[0] ?? '' : ''
+  const [role, setRole] = useState(current)
+  const { error, run } = useSubmit(setBusy)
+  if (!mdm) return <><Body><Notice>正在读取主数据开通状态…如长时间无响应，请关闭后刷新账号列表。</Notice></Body><Footer><Button onClick={onClose}>关闭</Button></Footer></>
+  if (!mdm.configured || !mdm.actorAllowed) return <><Body><Notice>{mdm.message || '暂时不能在这里开通主数据。'}</Notice></Body><Footer><Button onClick={onClose}>关闭</Button></Footer></>
+  const changed = role !== current
+  const submit = () => run(async () => {
+    await updateMDMAccess(account.id, role || null)
+    const name = mdm.roles.find((r) => r.code === role)?.name
+    onSaved(role ? `已为 ${account.displayName} 开通主数据（${name ?? role}），对方从工作台进入主数据即可。` : `已停用 ${account.displayName} 的主数据访问。`)
+  })
+  return <>
+    <Body>
+      <p className="text-sm text-ink-700">主数据管理的权限独立于工作台。当前状态：<b className="font-medium">{mdmStateLabel(state, mdm.roles)}</b></p>
+      <FieldLabel label="主数据角色" hint="开通后对方用统一身份登录主数据，不另设密码；选「不开通」会停用其主数据访问（历史记录保留）。">
+        <select className="input mt-1" value={role} disabled={busy} onChange={(e) => setRole(e.target.value)} aria-label="主数据角色">
+          <option value="">不开通</option>
+          {mdm.roles.map((r) => <option key={r.code} value={r.code}>{r.name}（{r.code}）</option>)}
+        </select>
+      </FieldLabel>
+      {!account.enabled && <Notice>该账号已停用，需先在「停用 / 删除」里启用才能开通主数据。</Notice>}
+      <p className="text-xs text-ink-500">保存时主数据会再核对你本人是否为主数据系统管理员，并以你的名义记入主数据审计。</p>
+      <ErrorLine message={error} />
+    </Body>
+    <Footer>
+      <Button disabled={busy} onClick={onClose}>取消</Button>
+      <Button variant={role ? 'primary' : 'danger'} disabled={!changed || busy || (!!role && !account.enabled)} onClick={submit} icon={busy ? <Spinner /> : <Check className="w-3.5 h-3.5" />}>
+        {role ? (state?.enabled ? '保存角色' : '开通主数据') : '停用主数据'}
+      </Button>
     </Footer>
   </>
 }

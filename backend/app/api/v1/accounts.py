@@ -8,11 +8,14 @@
     POST   /api/v1/portal/accounts/{id}/password         重置密码（首次登录须改密码）
     POST   /api/v1/portal/accounts/{id}/repair           修复密码标记及 PM 成员，不授予知识库权限
     DELETE /api/v1/portal/accounts/{id}                  删除 IAM 账号（项目管理成员只停用）
+    GET    /api/v1/portal/accounts/mdm-access            各账号主数据开通状态与可选角色（仅系统管理员）
+    PUT    /api/v1/portal/accounts/{id}/mdm-access       开通 / 改角色 / 停用主数据访问（MDM 再核对操作人）
 
 {id} 为 IAM 用户 ID（sub）。每次请求都向 IAM 实时核对调用者的身份，规则见 services/accounts.py。
 """
 
 from fastapi import APIRouter, Depends, Path, Request, status
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_same_origin
@@ -26,11 +29,18 @@ from app.schemas.accounts import (
     PasswordReset,
     UsernameUpdate,
 )
-from app.services import accounts
+from app.services import accounts, portal_mdm_access
 from app.services.accounts import Actor
 
 router = APIRouter(prefix="/portal/accounts", tags=["accounts"])
 AccountId = Path(min_length=1, max_length=255)
+
+
+class MDMAccessUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    role_code: str | None = Field(
+        default=None, min_length=1, max_length=32, pattern=r"^[A-Z][A-Z0-9_]*$"
+    )
 
 
 def reader(request: Request, db: Session = Depends(get_db)) -> Actor:
@@ -45,6 +55,21 @@ def writer(request: Request, db: Session = Depends(get_db)) -> Actor:
 @router.get("", response_model=AccountsOut)
 def list_accounts(db: Session = Depends(get_db), actor: Actor = Depends(reader)):
     return accounts.snapshot(db, actor)
+
+
+@router.get("/mdm-access")
+def mdm_access(db: Session = Depends(get_db), actor: Actor = Depends(reader)):
+    return portal_mdm_access.overview(db, actor)
+
+
+@router.put("/{account_id}/mdm-access")
+def update_mdm_access(
+    payload: MDMAccessUpdate,
+    account_id: str = AccountId,
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(writer),
+):
+    return portal_mdm_access.update(db, actor, account_id, payload.role_code)
 
 
 @router.post("", status_code=status.HTTP_204_NO_CONTENT)

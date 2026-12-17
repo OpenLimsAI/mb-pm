@@ -95,3 +95,41 @@ export const renameAccount = (id: string, username: string) => accountsApi.post(
 export const resetAccountPassword = (id: string, password: string) => accountsApi.post(`/${encodeURIComponent(id)}/password`, { password })
 export const repairAccount = (id: string) => accountsApi.post(`/${encodeURIComponent(id)}/repair`)
 export const deleteAccount = (id: string) => accountsApi.delete(`/${encodeURIComponent(id)}`)
+
+/** 主数据（MDM）开通状态：授权独立于门户，由 MDM 再核对操作人本人是主数据系统管理员。 */
+export interface MDMAccountState {
+  enabled: boolean
+  linked: boolean
+  status: string | null
+  roleCodes: string[]
+  mdmUsername: string | null
+}
+export interface MDMRole { code: string; name: string }
+export interface MDMAccessOverview {
+  configured: boolean
+  actorAllowed: boolean
+  message: string
+  roles: MDMRole[]
+  /** 按 IAM 用户 ID（sub）索引；不做 camelize 键转换。 */
+  accounts: Record<string, MDMAccountState>
+}
+
+export async function fetchMDMAccess(): Promise<MDMAccessOverview> {
+  const { data } = await accountsApi.get('/mdm-access')
+  const accounts: Record<string, MDMAccountState> = {}
+  for (const [sub, state] of Object.entries((data?.accounts ?? {}) as Record<string, Record<string, unknown>>)) {
+    accounts[sub] = camelize(state) as MDMAccountState
+  }
+  return {
+    configured: !!data?.configured,
+    actorAllowed: !!data?.actor_allowed,
+    message: String(data?.message ?? ''),
+    roles: (data?.roles ?? []) as MDMRole[],
+    accounts,
+  }
+}
+
+export async function updateMDMAccess(id: string, roleCode: string | null): Promise<MDMAccountState> {
+  const { data } = await accountsApi.put(`/${encodeURIComponent(id)}/mdm-access`, { roleCode })
+  return camelize(data) as MDMAccountState
+}

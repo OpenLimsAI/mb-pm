@@ -5,6 +5,13 @@ export { specialtyGroups } from '../mock/dictionaries'
 
 export const pmIdentityLabel = (identity: PMIdentity) => identity === 'lead' ? '项目负责人' : '项目成员'
 export const kbRoleLabel = (role: KBRole) => ({ manager: '知识库负责人', viewer: '知识库用户（历史只读）', editor: '知识库用户', unassigned: '待分配' })[role]
+
+/** 主数据开通状态的显示文字：未开通 / 已停用 / 角色名。 */
+export function mdmStateLabel(state: { enabled: boolean; linked: boolean; roleCodes: string[] } | undefined, roles: { code: string; name: string }[]): string {
+  if (!state || !state.linked) return '未开通'
+  if (!state.enabled) return '已停用'
+  return state.roleCodes.map((code) => roles.find((r) => r.code === code)?.name ?? code).join('、') || '已开通'
+}
 export const legacyPMNote = (account: Account) => account.pmRoles
   .filter((r) => ['project_lead', 'production', 'qa_qc'].includes(r))
   .map((r) => ({ project_lead: '项目负责人（本人项目）', production: '生产支持', qa_qc: 'QA/QC' })[r]).join('、')
